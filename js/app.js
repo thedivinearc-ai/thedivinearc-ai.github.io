@@ -25,15 +25,25 @@
   var DIFF_RANK = { "易": 1, "中": 2, "難": 3 };
 
   /* ================= 級 (漢検の級) ================= */
-  // 選択中の漢検の級: 6=六級 (累計835字・小学5年生まで) / 5=五級 (累計1,026字・小学6年生まで)
-  function currentKankenGrade() { return save.grade === 5 ? 5 : 6; }
-  function fieldsForGrade() { return currentKankenGrade() === 5 ? FIELDS5 : FIELDS6; }
+  // 選択中の漢検の級: 6=六級 (累計835字・小5まで) / 5=五級 (累計1,026字・小6まで) /
+  // 9=九級 (累計240字・小2まで、3.640で本実装)。7級・8級・10級は順次追加する
+  var IMPLEMENTED_GRADES = [6, 5, 9]; // 冒険モードで選べる級 (本実装済み)
+  var GRADE_SCHOOL_YEAR = { 10: 1, 9: 2, 8: 3, 7: 4, 6: 5, 5: 6 }; // 級 -> その級の新規学年 (= 累計の上限学年)
+  var GRADE_LABELS = { 10: "十級", 9: "九級", 8: "八級", 7: "七級", 6: "六級", 5: "五級" };
+  function currentKankenGrade() { return IMPLEMENTED_GRADES.indexOf(save.grade) >= 0 ? save.grade : 6; }
+  // 級ごとの分野 (公式の出題分野に準拠。九級・十級は 読み/書き取り/筆順・画数 のみ)
+  var FIELDS9 = ["書き取り", "読み", "総画数"];
+  var FIELDS10 = ["書き取り", "読み", "総画数"];
+  var FIELDS8 = ["書き取り", "読み", "部首", "総画数", "送り仮名", "対義語・類義語"];
+  var FIELDS7 = ["書き取り", "読み", "部首", "総画数", "送り仮名", "同音・同訓", "対義語・類義語", "熟語"];
+  var FIELDS_BY_GRADE = { 6: FIELDS6, 5: FIELDS5, 9: FIELDS9, 8: FIELDS8, 7: FIELDS7, 10: FIELDS10 };
+  function fieldsForGrade() { return FIELDS_BY_GRADE[currentKankenGrade()] || FIELDS6; }
   /* 受検予定日 "YYYY-MM-DD" を "M/D" 表記にする (ホームのカウントダウン用) */
   function examMonthDay(s) {
     var p = String(s || "").split("-");
     return p.length === 3 ? (+p[1]) + "/" + (+p[2]) : String(s || "");
   }
-  function maxSchoolGrade() { return currentKankenGrade() === 5 ? 6 : 5; }
+  function maxSchoolGrade() { return GRADE_SCHOOL_YEAR[currentKankenGrade()] || 5; }
   // 現在の級の対象範囲の漢字 (六級=学年1〜5 / 五級=学年1〜6)。進捗は漢字単位で共通なので、切替で消えることはない
   function entriesForGrade() {
     var m = maxSchoolGrade();
@@ -898,11 +908,20 @@
     };
   }
   function autoForField(field, difficulty, excludeIds, opts) {
-    // 難易度ごとの学年プール。五級では新規の6年生を中心にしつつ下級も混ぜる (六級の従来プールは不変)
+    // 難易度ごとの学年プール。五級では新規の6年生を中心にしつつ下級も混ぜる (六級の従来プールは不変)。
+    // 九級など上限学年が小さい級では、その級の範囲内で学年プールを組み直す (3.640)
     var g5mode = currentKankenGrade() === 5;
-    var grades = difficulty === "難" ? (g5mode ? [6, 5] : [5])
-      : difficulty === "中" ? (g5mode ? [6, 4, 5, 3] : [4, 5, 3])
-      : (g5mode ? [1, 2, 3, 5, 6] : [1, 2, 3, 5]);
+    var maxG = maxSchoolGrade();
+    var grades;
+    if (maxG <= 4) {
+      grades = difficulty === "難" ? [maxG]
+        : difficulty === "中" ? [maxG, maxG - 1, maxG - 2].filter(function (y) { return y >= 1; })
+        : [1, 2, 3, 4].filter(function (y) { return y <= maxG; });
+    } else {
+      grades = difficulty === "難" ? (g5mode ? [6, 5] : [5])
+        : difficulty === "中" ? (g5mode ? [6, 4, 5, 3] : [4, 5, 3])
+        : (g5mode ? [1, 2, 3, 5, 6] : [1, 2, 3, 5]);
+    }
     var entries = shuffle(entriesForGrade().filter(function (e) { return grades.indexOf(e.g) >= 0; }));
     // 未出会いの漢字を優先する (3.600): 分野クエストの自動生成は、まだ出会っていない漢字から先に作る
     if (opts && opts.preferUnseen) {
@@ -1383,7 +1402,7 @@
     return '<section class="panel parentinfo"><h2>利用者様・保護者様へ</h2>' +
       '<p>冒険モードは、漢字をモンスターに見立て、クエストを進めながら楽しく学ぶゲーム形式です。まずは楽しく、毎日続けたいお子さまはこちらをご利用ください。</p>' +
       '<p>お受験モードは、本番に近い形式の模擬試験で学ぶモードです。分野ごとの弱点や、合格目安までの距離が分かります。本番対策として真剣に取り組みたい方はこちらをご利用ください。</p>' +
-      '<p>どちらのモードも出題範囲は同じで、漢字検定の各級の配当漢字にもとづいています（現在ご利用いただけるのは六級と五級です。全級を準備中です）。</p>' +
+      '<p>どちらのモードも出題範囲は同じで、漢字検定の各級の配当漢字にもとづいています（現在ご利用いただけるのは' + IMPLEMENTED_GRADES.slice().sort(function (a, b) { return b - a; }).map(function (g) { return GRADE_LABELS[g]; }).join("・") + 'です。他の級も順次追加します）。</p>' +
       '<p>進み具合（学習データ）は両モードで共通です。気分や目的に合わせて行き来できます。</p></section>';
   }
 
@@ -1495,6 +1514,7 @@
   /* 級セレクター: 六級と五級が選択可 (選択はセーブの grade に保存)。ほかは「工事中」で選べない。
      切替時は今日のクエストを作り直す (ensureTodayQuests が grade の不一致を検出する)。進捗は漢字単位で共通なので消えない。 */
   var GRADE_OPTIONS = [
+    { id: 10, label: "十級", sub: "小学1年生" }, { id: 9, label: "九級", sub: "小学2年生" }, { id: 8, label: "八級", sub: "小学3年生" }, { id: 7, label: "七級", sub: "小学4年生" },
     { id: 6, label: "六級", sub: "小学5年生" }, { id: 5, label: "五級", sub: "小学6年生" }, { id: 4, label: "四級", sub: "中学1年生" }, { id: 3, label: "三級", sub: "中学2年生" },
     { id: "jun2", label: "準二級", sub: "中学3年生" }, { id: 2, label: "二級", sub: "高校生（常用漢字）" }, { id: "jun1", label: "準一級", sub: "大学・一般" }, { id: 1, label: "一級", sub: "大学・一般" }
   ];
@@ -1508,14 +1528,16 @@
       var stage = chocoStageForGrade(g.id);
       var preview = '<span class="gchoco">' + chocoSVG(30, stage, "チョコ・" + CHOCO_STAGE_NAMES[stage]) + '</span>' +
         '<span class="gstage">' + CHOCO_STAGE_NAMES[stage] + 'チョコ</span>';
-      if (g.id === 6 || g.id === 5) {
+      if (IMPLEMENTED_GRADES.indexOf(g.id) >= 0) {
         var on = g.id === cur;
         return '<button class="gradebtn' + (on ? " on" : "") + '" data-grade="' + g.id + '" data-band="' + band + '" aria-pressed="' + on + '"><span>' + g.label + '</span><span class="gschool">' + g.sub + '</span><span class="gsub">' + (on ? "✓ あそべる" : "あそべる") + '</span>' + preview + '</button>';
       }
       return '<button class="gradebtn wip" data-band="' + band + '" disabled><span>' + g.label + '</span><span class="gschool">' + g.sub + '</span><span class="wipbadge">工事中</span>' + preview + '</button>';
     }).join("");
+    var playable = GRADE_OPTIONS.filter(function (g) { return IMPLEMENTED_GRADES.indexOf(g.id) >= 0; })
+      .map(function (g) { return g.label + "（" + g.sub + "）"; }).join("と ");
     return '<section class="panel grades-panel"><h2>級を えらぶ</h2><div class="grades">' + btns + '</div>' +
-      '<p class="note">いま あそべるのは 六級（小学5年生）と 五級（小学6年生）。ほかの級は 工事中！</p>' +
+      '<p class="note">いま あそべるのは ' + playable + '。ほかの級は 工事中！</p>' +
       '<p class="note">級が 上がると、画面の 雰囲気と チョコの 姿も 育っていくよ（子猫 → 大人猫 → 老猫 → 猫又）。</p></section>';
   }
 
@@ -2434,7 +2456,7 @@
   }
   function viewPrintSheet() {
     var items = Core.weakKanjiForPrint(save, today, 10);
-    var gname = currentKankenGrade() === 5 ? "五級" : "六級";
+    var gname = GRADE_LABELS[currentKankenGrade()] || "六級";
     if (!items.length) {
       app.innerHTML = '<h1 class="ptitle">🖨 復習プリント</h1>' +
         '<section class="panel"><p>まだ間違えた記録がありません。クエストで遊ぶと、苦手な漢字がここに集まって、プリントを作れるようになります。</p>' +
@@ -2479,10 +2501,18 @@
       '<p>まだ できていない級を、クイズだけで さきに れんしゅうできるよ。</p>' +
       '<button class="bigbtn" data-simple="1">シンプルモードを ひらく</button></section>';
   }
+  /* シンプルモードで出す級: 本実装がまだの小学生級 (十級〜七級) だけ。
+     本実装された級は冒険モード側で遊べるので、ここには出さない */
+  function simpleGradeIds() {
+    return Core.GRADE_REGISTRY.filter(function (g) {
+      return g.schoolYear && g.schoolYear <= 4 && IMPLEMENTED_GRADES.indexOf(+g.id) < 0;
+    }).map(function (g) { return g.id; });
+  }
   function viewSimpleGrades() {
     if (!adminOn("simpleMode")) { viewHome(0); return; }
     simpleSession = null;
-    var rows = Core.GRADE_REGISTRY.map(function (g) {
+    var ids = simpleGradeIds();
+    var rows = Core.GRADE_REGISTRY.filter(function (g) { return ids.indexOf(g.id) >= 0; }).map(function (g) {
       if (Core.gradeSimpleAvailable(KANJI_DATA, g.id)) {
         return '<p><button class="rankbtn" data-simple-grade="' + g.id + '">' + esc(g.label) + '</button></p>';
       }
@@ -2494,6 +2524,7 @@
   }
   function startSimple(gradeId) {
     if (!adminOn("simpleMode")) { viewHome(0); return; }
+    if (simpleGradeIds().indexOf(String(gradeId)) < 0) { viewSimpleGrades(); return; } // 本実装済みの級は冒険モードへ
     var qs = Core.buildSimpleSet(KANJI_DATA, gradeId, Core.SIMPLE_QUESTION_COUNT, Math.random);
     if (!qs.length) { viewSimpleGrades(); return; }
     simpleSession = { gradeId: String(gradeId), questions: qs, idx: 0, picked: null, correct: 0 };
@@ -2582,6 +2613,8 @@
   }
   function examPanelHTML() {
     if (!adminOn("exam")) return ""; // 管理者設定でOFFなら入口自体を出さない
+    // 模試・シリアスは六級・五級だけの設定 (SERIOUS_* が級別にある)。他の級では入口を出さない
+    if (currentKankenGrade() !== 6 && currentKankenGrade() !== 5) return "";
     var ex = Core.examState(save);
     var g = currentKankenGrade();
     var gname = g === 5 ? "五級" : "六級";
@@ -3245,7 +3278,7 @@
       '<section class="panel"><h2>あそぶ 人数</h2><div>' + countBtns + '</div>' +
       '<p class="note">' + esc(def.desc) + '</p></section>' +
       '<section class="panel"><h2>プレイヤーを きめよう</h2>' + slots +
-      '<p class="note">プロフィールから 選ぶか、ゲストの名前で 参加できるよ。名前を 書いたら、そのまま その名前で 始まるよ。問題は ' + (currentKankenGrade() === 5 ? "五級" : "六級") + 'の プールから、答える人 1人につき ' + Core.PARTY_PER_PLAYER + '問ずつ 出るよ。</p></section>' +
+      '<p class="note">プロフィールから 選ぶか、ゲストの名前で 参加できるよ。名前を 書いたら、そのまま その名前で 始まるよ。問題は ' + (GRADE_LABELS[currentKankenGrade()] || "六級") + 'の プールから、答える人 1人につき ' + Core.PARTY_PER_PLAYER + '問ずつ 出るよ。</p></section>' +
       masterRow + hcRow +
       '<button class="bigbtn" data-pq-start="1">対戦を はじめる（' + answerers + '人 × ' + Core.PARTY_PER_PLAYER + '問）</button> ' +
       '<button class="rankbtn" data-pq-modes="1">あそび方を えらび直す</button>' + nav("home");
@@ -4114,7 +4147,7 @@
     var gradeBtn = closest("[data-grade]");
     if (gradeBtn) {
       var ng = +gradeBtn.getAttribute("data-grade");
-      if ((ng === 5 || ng === 6) && ng !== currentKankenGrade()) {
+      if (IMPLEMENTED_GRADES.indexOf(ng) >= 0 && ng !== currentKankenGrade()) {
         save.grade = ng;
         save.today = { date: null, list: [] }; // 今日のクエストは新しい級で作り直す
         ensureTodayQuests();

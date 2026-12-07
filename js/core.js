@@ -9,7 +9,7 @@
      第3位は 0 に戻す (3.511 → 3.520)／メジャーアップ = 整数部を +1 し小数部は 000 (3.520 → 4.000)。
      フッター表示はこの値を出し、SWキャッシュ名は "mojinokuni-v" + この文字列と一致させること
      (sw.js はこの定数を参照できないため、test_version.js が両者の一致を検証する) */
-  var APP_VERSION = "3.630";
+  var APP_VERSION = "3.640";
   var QUESTIONS_PER_QUEST = 10;
   var LOGIN_STONES = 10;
   var TICKET_MAX = 3;
@@ -874,7 +874,7 @@
     { id: "rush", label: "下の級ラッシュ", note: "下の級の、まだ出会っていない漢字だけを速いテンポで出すモード (3.610)。飛び級で始めた子が下の級の図鑑を埋めるため。入口表示" },
     { id: "affiliate", label: "アフィリエイト表示 (今後の機能)", note: "おうちの人モード内の教材案内。第2波で実装" },
     { id: "raid", label: "大討伐レイド (今後の機能)", note: "家族みんなで挑むイベント。第2波で実装" },
-    { id: "simpleMode", label: "シンプルモード (全級プレハブ)", note: "未実装の級を装飾なしのクイズだけで先行させる練習モード。学習データ (SRS・図鑑・報酬) には干渉しない。プレハブ公開までは既定OFF", defaultOff: true }
+    { id: "simpleMode", label: "シンプルモード (全級プレハブ)", note: "未実装の級を装飾なしのクイズだけで先行させる練習モード。学習データ (SRS・図鑑・報酬) には干渉しない。3.640で正式公開 (既定ON)" }
   ];
   function defaultAdminSettings() {
     var features = {};

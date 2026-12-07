@@ -1,5 +1,5 @@
 /* もじのくに Service Worker: オフラインでも開けるようにする */
-const CACHE = "mojinokuni-v3.630";
+const CACHE = "mojinokuni-v3.640";
 const ASSETS = [
   "./", "./index.html", "./css/style.css", "./manifest.webmanifest", "./icon.svg",
   "./js/kanji-data.js", "./js/questions.js", "./js/story.js", "./js/choco.js", "./js/updates.js", "./js/core.js", "./js/gacha.js", "./js/analytics.js", "./js/stats.js", "./js/app.js"
