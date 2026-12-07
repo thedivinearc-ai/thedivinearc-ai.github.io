@@ -9,7 +9,7 @@
      第3位は 0 に戻す (3.511 → 3.520)／メジャーアップ = 整数部を +1 し小数部は 000 (3.520 → 4.000)。
      フッター表示はこの値を出し、SWキャッシュ名は "mojinokuni-v" + この文字列と一致させること
      (sw.js はこの定数を参照できないため、test_version.js が両者の一致を検証する) */
-  var APP_VERSION = "3.610";
+  var APP_VERSION = "3.611";
   var QUESTIONS_PER_QUEST = 10;
   var LOGIN_STONES = 10;
   var TICKET_MAX = 3;
@@ -202,7 +202,9 @@
       choco: { seen: {}, greetDate: null, tips: {} }, // 案内キャラ「チョコ」: seen = 節目キー -> 表示した日 / greetDate = 初回あいさつを出した日 / tips = アドバイス表示済み (tipId -> 日付、プロフィールごと1回だけ)
       exam: { history: [], current: null }, // 模試 (こどもモード): history = 結果の記録 (プロフィールごと) / current = 進行中の模試 (中断・再開用)。旧セーブは loadSave が補完
       serious: { tickets: { "6": 1, "5": 1 }, current: null, history: [], mastered: {}, suggest: {} }, // シリアスモード (第2波): お試しチケット (級ごと1枚) / 進行中の受験 / 結果の記録 / 模試で正解できた漢字 / チケット提案の表示記録。旧セーブは loadSave が補完
-      questRotation: { lastKeys: [] } // クエスト出題ローテーション (3.600): 前回のクエストで出た問題のキー一覧。次回の出題で後回しにするためだけの記録で、学習データ (SRS・図鑑・報酬) には影響しない。旧セーブは normalizeProfile が補完
+      questRotation: { lastKeys: [] }, // クエスト出題ローテーション (3.600): 前回のクエストで出た問題のキー一覧。次回の出題で後回しにするためだけの記録で、学習データ (SRS・図鑑・報酬) には影響しない。旧セーブは normalizeProfile が補完
+      rushClears: {}, // 下の級ラッシュの級バンド制覇記録 (学年 -> 日付。3.611)。旧セーブは loadSave が補完
+      rushBest: 0 // 下の級ラッシュ連続モードの自己ベスト (最大連続正解。3.611)。旧セーブは loadSave が補完
     };
   }
   /* ---------- マルチプロフィール対応のセーブ読み書き ----------

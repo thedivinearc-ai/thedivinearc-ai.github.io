@@ -1154,35 +1154,102 @@
     used.ids = picker.usedIds; used.kf = picker.usedKF;
     return picker.out;
   }
-  /* ================= 下の級ラッシュ (3.610) =================
+  /* ================= 下の級ラッシュ (3.610 新設 → 3.611 確定仕様) =================
      マスター発案: 飛び級で上の級から始めた子は、下の級の漢字 (六級なら小1〜小4の642字) と
-     ほぼ出会えないまま図鑑が埋まらない。その未出会いの漢字だけを、読み問題中心で
-     テンポよく連続出題して「顔見せ+実力チェック」をするモード。
+     ほぼ出会えないまま図鑑が埋まらない。その未出会いの漢字だけを高速で回収するモード。
+     確定仕様 (2026-12-08 マスター決定):
+       - 対象は選択式: 級ごと (下位級バンド) または「全部まとめて」。入口で残り体数を表示
+       - 進み方も選択式: 区切りモード (20問1セット) / 連続モード (区切りなし・やめた所まで記録)
+       - 正解は通常どおり1回分だけ数える (制覇=5回正解のルール不変。出会いの高速化に専念)
+       - 出題はランダムミックス: 自動生成 (読み音・訓/部首/総画数) + その字の作問 (選択式) があれば混ぜる
+       - ご褒美は石+バッジ: コンボ節目 (10コンボ+5石/20コンボ+15石/以降10ごとに+10石ずつ増),
+         区切り20問完走 +20石, 級バンド全回収で制覇バッジ+100石, 連続モード自己ベスト更新 +10石。
+         基本報酬 (正解ごとの石・お金) は通常クエストと同じで、インフレさせない
      記録は通常クエストと同じ (SRS・図鑑・スタンプに反映し、間違えた字は復習対象に入る) */
   var RUSH_QUESTION_COUNT = 20;
-  function rushTargetEntries() {
+  var RUSH_GRADE_LABELS = { 1: "十級", 2: "九級", 3: "八級", 4: "七級", 5: "六級" }; // 学年 -> その学年が新規になる級
+  var rushModeSel = "set"; // ラッシュ設定画面の選択状態 (区切り=set / 連続=continuous)
+  function rushBandOf(e) { return e.g; } // バンド = 学年 (その学年の字が新規になる級と対応)
+  function rushBandEntries(band) {
     var maxG = maxSchoolGrade();
     return entriesForGrade().filter(function (e) {
-      return e.g < maxG && Core.monsterStatus(save, e.k) === "unseen";
+      return e.g < maxG && (band === "all" || e.g === band) && Core.monsterStatus(save, e.k) === "unseen";
     });
   }
-  function buildRushQuest() {
-    var picker = makeSessionPicker(RUSH_QUESTION_COUNT);
-    var entries = shuffle(rushTargetEntries());
-    for (var i = 0; i < entries.length && picker.out.length < RUSH_QUESTION_COUNT; i++) {
-      var e = entries[i];
-      var q = genReadingQ(e, Math.random() < 0.5 ? "on" : "kun")
-        || genReadingQ(e, "on") || genReadingQ(e, "kun")
-        || genRadicalQ(e) || genStrokeQ(e);
-      if (q) picker.take(q);
-    }
-    return picker.out; // テンポ重視: 出題順はシャッフル済みのまま (追加の並び替えはしない)
+  function rushTargetEntries() { return rushBandEntries("all"); }
+  function rushBandBeforeCounts() {
+    var maxG = maxSchoolGrade(), out = {};
+    for (var y = 1; y < maxG; y++) out[y] = rushBandEntries(y).length;
+    return out;
   }
-  function startRush() {
-    var qs = buildRushQuest();
+  /* ラッシュ1問分の生成: その字の作問 (選択式のみ) と自動生成をランダムに混ぜる */
+  function rushQuestionFor(e, state) {
+    var gens = [];
+    // 作問は「その字が主対象 (targetKanji[0]) のもの」だけを混ぜる (ラッシュはその字との出会いが目的)
+    var authoredMain = QUESTIONS.filter(function (q) {
+      return q.type === "choice" && (q.targetKanji || [])[0] === e.k && !state.usedIds[q.id];
+    });
+    if (authoredMain.length) gens.push(function () { return authoredMain[Math.floor(Math.random() * authoredMain.length)]; });
+    gens.push(function () { return genReadingQ(e, "on"); });
+    gens.push(function () { return genReadingQ(e, "kun"); });
+    gens.push(function () { return genRadicalQ(e); });
+    gens.push(function () { return genStrokeQ(e); });
+    var order = shuffle(gens.slice());
+    for (var i = 0; i < order.length; i++) {
+      var q = order[i]();
+      if (q && !state.usedIds[q.id] && !state.usedKF[q.targetKanji[0] + "|" + q.field]) return q;
+    }
+    return null;
+  }
+  function buildRushQuestions(state, count) {
+    var entries = shuffle(rushBandEntries(state.target).filter(function (e) { return !state.usedKanji[e.k]; }));
+    var out = [];
+    for (var i = 0; i < entries.length && out.length < count; i++) {
+      var q = rushQuestionFor(entries[i], state);
+      if (!q) continue;
+      state.usedIds[q.id] = true;
+      (q.targetKanji || []).forEach(function (k) { state.usedKF[k + "|" + q.field] = true; });
+      state.usedKanji[entries[i].k] = true;
+      out.push(q);
+    }
+    return out;
+  }
+  function startRush(target, mode) {
+    var state = { target: target, mode: mode, usedKanji: {}, usedIds: {}, usedKF: {}, milestonePaid: 0, bonusStones: 0, note: null, exhausted: false };
+    var qs = buildRushQuestions(state, RUSH_QUESTION_COUNT);
     if (!qs.length) { alert("下の級の漢字は 全部 出会えたよ！"); return; }
-    trackEvent("rush_start", { grade: currentKankenGrade(), count: qs.length });
-    startQuest(qs, { label: "⚡ 下の級ラッシュ", field: "読み", rush: true });
+    trackEvent("rush_start", { grade: currentKankenGrade(), target: String(target), mode: mode, count: qs.length });
+    startQuest(qs, {
+      label: "⚡ 下の級ラッシュ", field: "読み", rush: state,
+      battleQuestions: mode === "continuous" ? 10000 : qs.length
+    });
+  }
+  function viewRushSetup() {
+    var maxG = maxSchoolGrade();
+    var total = rushTargetEntries().length;
+    var modeBtns = [["set", "✂️ 区切りモード（20問で ひと区切り）"], ["continuous", "🔁 連続モード（やめるまで つづく）"]]
+      .map(function (m) {
+        return '<button class="rankbtn' + (rushModeSel === m[0] ? " on" : "") + '" data-rushmode="' + m[0] + '">' + m[1] + '</button> ';
+      }).join("");
+    var rows = "";
+    for (var y = 1; y < maxG; y++) {
+      var left = rushBandEntries(y).length;
+      var label = RUSH_GRADE_LABELS[y] || (y + "年生");
+      var cleared = !!(save.rushClears && save.rushClears[y]);
+      rows += '<p class="rushrow">' + (left > 0
+        ? '<button class="bigbtn" data-rushtarget="' + y + '">' + label + '（あと ' + left + '体）</button>'
+        : '<button class="bigbtn" disabled>' + label + '（全部 出会えたよ' + (cleared ? " 🏆制覇済み" : "") + '）</button>') + '</p>';
+    }
+    app.innerHTML = '<h1 class="ptitle">⚡ 下の級ラッシュ</h1>' +
+      '<section class="panel"><h2>すすみ方を えらぼう</h2><div>' + modeBtns + '</div>' +
+      '<p class="note">区切りモード： 20問 おわると 結果が出るよ（完走で 💎石 +20）。連続モード： どんどん つづくよ。やめた所まで 記録されるし、コンボが 伸びつづけるよ。</p></section>' +
+      '<section class="panel"><h2>どの級を うめる？</h2>' +
+      (total > 0
+        ? rows + '<p class="rushrow"><button class="bigbtn" data-rushtarget="all">全部まとめて（あと ' + total + '体）</button></p>'
+        : '<p>🎉 下の級の 漢字は 全部 出会えたよ！</p>') +
+      '<p class="note">正解は ふつうの クエストと 同じく 1回分だけ 数えるよ。まちがえた 漢字は ふくしゅうに 出るよ。</p>' +
+      '<button class="rankbtn" data-nav="quests">クエストに もどる</button></section>' + nav("quests");
+    bindNav();
   }
 
   function startEndless() {
@@ -1252,6 +1319,10 @@
   /* 章ボス討伐バッジ (3.590): 章 (分野) ごとに1つ。章立ては STORY.chapters が正本 */
   Object.keys(STORY.chapters).forEach(function (f) {
     BADGES.push({ id: "boss:" + f, name: STORY.chapters[f].name + "のボス討伐！", test: function (s) { return !!(s.bossClears && s.bossClears[f]); } });
+  });
+  /* ラッシュ制覇バッジ (3.611): 下位級バンド (学年) ごとに1つ。rushClears が正本 */
+  [1, 2, 3, 4, 5].forEach(function (y) {
+    BADGES.push({ id: "rush:" + y, name: RUSH_GRADE_LABELS[y] + "ラッシュ制覇！", test: function (s) { return !!(s.rushClears && s.rushClears[y]); } });
   });
   function checkBadges() {
     var got = [];
@@ -1806,15 +1877,15 @@
       '<h3>💀 一問入魂ハードコア</h3><p>正解で 1歩すすむ。' + Core.HARDCORE_GOAL + '歩で ゴール！まちがえたら 終わり（かんたんは 1回だけ ゆるされるよ）。むずかしいで ゴールすると 最高レアの ごほうび！</p>' +
       '<div>' + hcBtns + '</div>' +
       '<button class="bigbtn" data-hcstart="1">ハードコアに ちょうせん</button></section>';
-    // 下の級ラッシュ (3.610): 下の級の未出会いの漢字が残っている時だけ入口を出す
+    // 下の級ラッシュ (3.610/3.611): 入口は設定画面 (級と進み方を選ぶ) へつなぐ
     var rushPanel = "";
     if (adminOn("rush")) {
       var rushLeft = rushTargetEntries().length;
       rushPanel = '<section class="panel"><h2>⚡ 下の級ラッシュ</h2>' +
-        '<p>下の級の、まだ 出会っていない 漢字だけが どんどん 出てくるよ。読みの もんだいで サクサク すすんで、図鑑を うめよう！まちがえた 漢字は ふくしゅうに 出るよ。</p>' +
+        '<p>下の級の、まだ 出会っていない 漢字だけが どんどん 出てくるよ。級を えらんで、サクサク すすんで 図鑑を うめよう！コンボや 完走で 石も もらえるよ。</p>' +
         (rushLeft > 0
-          ? '<p class="note">下の級で まだ 出会っていない 漢字： ' + rushLeft + '字</p><button class="bigbtn" data-rush="1">ラッシュに ちょうせん（' + RUSH_QUESTION_COUNT + '問）</button>'
-          : '<p class="note">🎉 下の級の 漢字は 全部 出会えたよ！</p><button class="bigbtn" disabled>ラッシュに ちょうせん</button>') +
+          ? '<p class="note">下の級で まだ 出会っていない 漢字： ' + rushLeft + '字</p><button class="bigbtn" data-rushsetup="1">ラッシュの じゅんびへ</button>'
+          : '<p class="note">🎉 下の級の 漢字は 全部 出会えたよ！</p>') +
         '</section>';
     }
     // 章ボス (3.590): 次に倒すべき章ボス (挑戦可能で未討伐の最初の章) を目立たせる
@@ -3580,6 +3651,8 @@
     if (isSecret) { Core.recordSecretEncounter(save); persist(); }
     // 図鑑の進捗表示用に、開始時点の「出会った数」を覚えておく (3.600)
     session.zukanBefore = Core.zukanSummary(save)(entriesForGrade());
+    // ラッシュ: 級バンドごとの未出会い数を控える (制覇判定用。3.611)
+    if (session.rush) session.rushBandBefore = rushBandBeforeCounts();
     // 出題ローテーション: このクエストで出す問題を記録し、次回の構築で後回しにする (3.600)
     Core.recordQuestKeys(save, questions.map(function (q) { return Core.questKeyOf(q); }));
     persist();
@@ -3596,6 +3669,18 @@
   function judgeBattle(result) {
     if (!session || session.battleFx) return;
     session.battleFx = Core.battleAttack(session.battle, result);
+    // ラッシュのコンボ節目 (3.611): 10コンボごとに石 (10→+5, 20→+15, 30→+25…と段階的に増える)。
+    // 石はセッションに貯めておき、結果画面でまとめて渡す (その場で見えるようメモを出す)
+    if (session.rush && session.battle) {
+      var combo = session.battle.combo || 0;
+      var reached = Math.floor(combo / 10);
+      while (session.rush.milestonePaid < reached) {
+        session.rush.milestonePaid += 1;
+        var gain = session.rush.milestonePaid * 10 - 5;
+        session.rush.bonusStones += gain;
+        session.rush.note = "🔥 " + (session.rush.milestonePaid * 10) + "コンボ！ 💎石 +" + gain + " ゲット（結果で まとめて もらえるよ）";
+      }
+    }
   }
   function battleHTML() {
     var b = session.battle, fx = session.battleFx;
@@ -3633,6 +3718,10 @@
       (session.hardcore ? '<p class="challenge-line">💀 ハードコア（' + esc(Core.hardcoreDifficultyDef(session.hardcore.difficulty).name) + '）　' +
         session.hardcore.depth + ' / ' + session.hardcore.goal + '歩　ライフ ' + "❤️".repeat(Math.max(0, session.hardcore.lives)) +
         ' <button class="rankbtn" data-endlessquit="1">やめる</button></p>' : '') +
+      (session.rush && session.rush.mode === "continuous" ? '<p class="challenge-line">⚡ ラッシュ連続モード　' +
+        session.answers.length + '問 こたえたよ（今のコンボ ' + (session.battle ? session.battle.combo : 0) + '）' +
+        ' <button class="rankbtn" data-endlessquit="1">やめる（ここまで記録されるよ）</button></p>' : '') +
+      (session.rush && session.rush.note ? '<p class="challenge-line">' + esc(session.rush.note) + '</p>' : '') +
       '<p class="qfield">' + esc(q.field) + ' の問題</p>';
     if (q.type === "write") {
       if (session.phase === "ask") {
@@ -3683,7 +3772,7 @@
     app.innerHTML = head + '<section class="panel play"><p class="qtext">' + esc(q.question) + '</p><div class="choices">' + btns + '</div>' +
       (session.phase === "judged" ? '<p class="judge">' + (session.picked === q.answer ? "⭕ 正解！" : "❌ 正解は「" + esc(q.answer) + "」") + '</p><p>' + esc(q.explanation) + '</p><button class="bigbtn" id="next">つぎへ</button>' : '') +
       // 選択式にも離脱導線を置く (書き取りと同位置・同挙動: セッションを破棄してホームへ。3.571 A-3)
-      (session.phase === "ask" && !session.endless && !session.hardcore ? '<button class="rankbtn" id="quit">やめる</button>' : '') +
+      (session.phase === "ask" && !session.endless && !session.hardcore && !(session.rush && session.rush.mode === "continuous") ? '<button class="rankbtn" id="quit">やめる</button>' : '') +
       '</section>';
     if (session.phase === "ask") {
       Array.prototype.forEach.call(document.querySelectorAll("[data-choice]"), function (b) {
@@ -3731,6 +3820,15 @@
       else if (session.idx >= session.questions.length - 2) {
         var moreH = buildChallengeBatch(session.hardcore.used, session.hardcore.difficulty === "hard" ? hardPoolQuestions() : null);
         if (moreH.length) session.questions = session.questions.concat(moreH);
+      }
+    }
+    // ラッシュ連続モード (3.611): 残りが少なくなったら次の分を補充する。
+    // 対象の未出会いを使い切ったら、そこで自動的に終わる (全部回収)
+    if (session.rush && session.rush.mode === "continuous" && !done) {
+      if (session.idx >= session.questions.length - 2) {
+        var moreR = buildRushQuestions(session.rush, RUSH_QUESTION_COUNT);
+        if (moreR.length) session.questions = session.questions.concat(moreR);
+        else if (session.idx >= session.questions.length) session.rush.exhausted = true;
       }
     }
     if (done || session.idx >= session.questions.length) finishQuest();
@@ -3832,6 +3930,41 @@
     // 図鑑の進捗 (3.600): このクエストで新しく出会えた数を数える
     var zukanAfter = Core.zukanSummary(save)(entriesForGrade());
     var zukanGained = s.zukanBefore ? Math.max(0, zukanAfter.seen - s.zukanBefore.seen) : 0;
+    // ラッシュのご褒美 (3.611): コンボ節目の石はセッションに貯まっている分を渡す。
+    // 級バンド制覇は rushClears に記録してからバッジ判定する (二重払い防止に記録済みの級は払わない)
+    var rushLine = "";
+    if (s.rush) {
+      var rushStones = s.rush.bonusStones || 0;
+      var rushNotes = [];
+      if (s.rush.bonusStones) rushNotes.push("🔥 コンボボーナス 💎石 +" + s.rush.bonusStones);
+      if (s.rush.mode === "set" && !s.aborted && s.answers.length >= RUSH_QUESTION_COUNT) {
+        rushStones += 20; rushNotes.push("🏁 20問 完走ボーナス 💎石 +20");
+      }
+      if (s.rushBandBefore) {
+        var afterCounts = rushBandBeforeCounts();
+        Object.keys(s.rushBandBefore).forEach(function (y) {
+          if (s.rushBandBefore[y] > 0 && (afterCounts[y] || 0) === 0 && !(save.rushClears && save.rushClears[y])) {
+            if (!save.rushClears) save.rushClears = {};
+            save.rushClears[y] = today;
+            rushStones += 100;
+            rushNotes.push("🏆 " + (RUSH_GRADE_LABELS[y] || "") + "ラッシュ制覇！ 💎石 +100");
+          }
+        });
+      }
+      if (s.rush.mode === "continuous") {
+        var prevBest = save.rushBest || 0;
+        var thisMax = s.battle ? s.battle.maxCombo : 0;
+        if (thisMax > prevBest) {
+          save.rushBest = thisMax;
+          rushStones += 10;
+          rushNotes.push("🎉 自己ベスト更新！ 最大 " + thisMax + " コンボ 💎石 +10");
+        }
+        if (s.rush.exhausted) rushNotes.push("🎊 対象の漢字を 全部 回収したよ！");
+      }
+      if (rushStones) save.wallet.stones += rushStones;
+      if (rushNotes.length) rushLine = '<p class="challenge-result clear">' + rushNotes.join("<br>") + '</p>';
+      trackEvent("rush_finish", { mode: s.rush.mode, target: String(s.rush.target), answers: s.answers.length, gained: zukanGained, bonus_stones: rushStones });
+    }
     var newBadges = checkBadges();
     // チョコのお祝い: レベルアップを最優先。次いで未表示の節目 (ストリーク/図鑑/本番)、今日のクエスト全完了のねぎらい
     var chocoG = null;
@@ -3900,6 +4033,7 @@
       '<p class="bigscore">' + okCount + ' / ' + s.answers.length + ' 問 正解！</p>' +
       challengeLine +
       bossLine +
+      rushLine +
       battleLine +
       shinyLine +
       (s.rush ? '<p class="zukan-gain">⚡ ラッシュ結果： ' + zukanGained + '体 あたらしく とうろく！（図鑑は ' + zukanAfter.seen + ' / ' + zukanAfter.total + '体）</p>'
@@ -4154,8 +4288,16 @@
     if (endlessBtn) { startEndless(); return; }
     var hcStartBtn = closest("[data-hcstart]");
     if (hcStartBtn) { startHardcore(); return; }
-    var rushBtn = closest("[data-rush]");
-    if (rushBtn) { startRush(); return; }
+    var rushSetupBtn = closest("[data-rushsetup]");
+    if (rushSetupBtn) { viewRushSetup(); return; }
+    var rushModeBtn = closest("[data-rushmode]");
+    if (rushModeBtn) { rushModeSel = rushModeBtn.getAttribute("data-rushmode") === "continuous" ? "continuous" : "set"; viewRushSetup(); return; }
+    var rushTargetBtn = closest("[data-rushtarget]");
+    if (rushTargetBtn) {
+      var rt = rushTargetBtn.getAttribute("data-rushtarget");
+      startRush(rt === "all" ? "all" : +rt, rushModeSel);
+      return;
+    }
     var endlessQuitBtn = closest("[data-endlessquit]");
     if (endlessQuitBtn) { if (session) { session.aborted = true; finishQuest(); } return; }
     var psBtn = closest("[data-pswitch]");
