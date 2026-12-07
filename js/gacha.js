@@ -19,10 +19,11 @@
      lookSeed / lookRad を Core.monsterLook に渡して見た目を決める。
      effect.kind: "moneyPct" お金の入り+% / "stonesFlat" クリア時に石+個 /
                   "materialFlat" クリア時に type の素材+個 (type 省略時はキャラのタイプ) /
-                  "xpPct" 経験値+% (プロトタイプでは表示のみ: implemented=false) */
+                  "stonesPct" クエストでもらえる石の入り+% (3.650 で新設し、全効果が実効になった。
+                  経験値という仕組みが無いゲームなので、旧 xpPct (表示のみ) は石の%に読み替えた) */
   var CHARACTERS = [
     { id: "hoshie", name: "ホシエ", title: "星の読み手", type: "そら", rarity: 5, lookRad: "羽", lookSeed: "星",
-      effect: { kind: "xpPct", value: 10, implemented: false },
+      effect: { kind: "stonesPct", value: 10, implemented: true },
       intro: "星の読み手。夜空の文字を読むのが得意な、もじのくにの賢者。" },
     { id: "ougo", name: "オウゴ", title: "黄金の番人", type: "かね", rarity: 5, lookRad: "金", lookSeed: "王",
       effect: { kind: "moneyPct", value: 20, implemented: true },
@@ -43,7 +44,7 @@
       effect: { kind: "moneyPct", value: 5, implemented: true },
       intro: "働き者の手伝い屋。コツコツ稼ぐのが大好き。" },
     { id: "kokoro", name: "ココロ", title: "心の応援団長", type: "こころ", rarity: 3, lookRad: "心", lookSeed: "想",
-      effect: { kind: "xpPct", value: 5, implemented: false },
+      effect: { kind: "stonesPct", value: 5, implemented: true },
       intro: "心の応援団長。そばにいるだけで、がんばりが実る気がする。" },
     { id: "panta", name: "パンタ", title: "パンの妖精", type: "たべもの", rarity: 3, lookRad: "食", lookSeed: "麦",
       effect: { kind: "materialFlat", value: 1, implemented: true },
@@ -59,15 +60,15 @@
   function pool(rarity) { return CHARACTERS.filter(function (c) { return c.rarity === rarity; }); }
   function stars(rarity) { var s = ""; for (var i = 0; i < rarity; i++) s += "★"; return s; }
 
-  /* 効果の表示文。implemented=false のものは「プロトタイプでは表示のみ」と明示する */
+  /* 効果の表示文 (3.650 ですべての効果が実効になったので「表示のみ」は無くなった) */
   function effectLabel(c) {
     var e = c.effect, base;
     if (e.kind === "moneyPct") base = "お金の入り +" + e.value + "%";
     else if (e.kind === "stonesFlat") base = "クエストクリアで 石 +" + e.value + "個";
     else if (e.kind === "materialFlat") base = "クエストクリアで " + c.type + "素材 +" + e.value + "個";
-    else if (e.kind === "xpPct") base = "経験値 +" + e.value + "%";
+    else if (e.kind === "stonesPct") base = "クエストでもらえる石 +" + e.value + "%";
     else base = "";
-    return e.implemented ? base : base + "（表示のみ）";
+    return base;
   }
 
   /* ---------- セーブ内のサポート状態 ---------- */
@@ -130,16 +131,17 @@
      res: applyQuestResult の戻り値 {stones, money, materials} */
   function supportBonuses(save, res) {
     var stones = 0, money = 0, materials = {};
-    var moneyPct = 0;
+    var moneyPct = 0, stonesPct = 0;
     formationMembers(save).forEach(function (c) {
       var e = c.effect;
-      if (!e.implemented) return; // xpPct など表示のみの効果は数値に触れない
       if (e.kind === "moneyPct") moneyPct += e.value;
+      else if (e.kind === "stonesPct") stonesPct += e.value;
       else if (e.kind === "stonesFlat") stones += e.value;
       else if (e.kind === "materialFlat") { var t = e.type || c.type; materials[t] = (materials[t] || 0) + e.value; }
     });
     if (moneyPct > 0) money = Math.floor((res.money || 0) * moneyPct / 100);
-    return { stones: stones, money: money, materials: materials, moneyPct: moneyPct };
+    if (stonesPct > 0) stones += Math.floor((res.stones || 0) * stonesPct / 100);
+    return { stones: stones, money: money, materials: materials, moneyPct: moneyPct, stonesPct: stonesPct };
   }
   function applySupportBonuses(save, res) {
     var b = supportBonuses(save, res);

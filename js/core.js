@@ -9,7 +9,7 @@
      第3位は 0 に戻す (3.511 → 3.520)／メジャーアップ = 整数部を +1 し小数部は 000 (3.520 → 4.000)。
      フッター表示はこの値を出し、SWキャッシュ名は "mojinokuni-v" + この文字列と一致させること
      (sw.js はこの定数を参照できないため、test_version.js が両者の一致を検証する) */
-  var APP_VERSION = "3.643";
+  var APP_VERSION = "3.650";
   var QUESTIONS_PER_QUEST = 10;
   var LOGIN_STONES = 10;
   var TICKET_MAX = 3;
@@ -18,7 +18,7 @@
      段階は正解回数 (m.correct) から導出するので、セーブに段階を持たず既存セーブと互換。
      制覇 (5回目) で再登場は終了する (due=null) ため、梯子の最終段30日が上限になる */
   var CORRECT_INTERVALS = [3, 7, 14, 30];
-  var CLEAR_BONUS_STONES = 5;
+  var CLEAR_BONUS_STONES = 10; // 3.650: 5→10 に増量 (毎日遊ぶ子が1〜2日に1回ガチャを引ける水準へ)
   var WRONG_MONEY = 3; // 間違えてもお金は少し入る (負けてもゼロにしない)
   var DEFAULT_NAME = "ぼうけんしゃ"; // 名前未入力のときの仮名
   var NAME_MAX = 12;
@@ -331,7 +331,11 @@
      素材は部首タイプ別 (wallet.materials のキー = モンスターのタイプ名)。
      作成コスト: 同じタイプの素材 5個 (= 制覇の5回正解と一致) + お金 (アイテムごとに固定)。
      強化コスト: 段階式。次の段階へは 素材 5 + 現在の段階×2 個、お金は 作成費×(現在の段階+1)。
-     強化は +5 まで。効果はステータス表示まで (こうげき/まもり)。 */
+     強化は +5 まで。
+     効果 (3.650 で実効化。設計思想 原則11「ご褒美は効くものだけ」):
+       こうげき (atk): バトルのダメージにそのまま加算される (battleAttack の atkBonus)。
+       まもり (def): ライフ制モード (エンドレス/一問入魂) で、ミスのライフ減少を防ぐ
+                     「盾」に変換される (defShields: def 6 ごとに盾1枚)。 */
   var FORGE_MAX_LEVEL = 5;
   var FORGE_CRAFT_MATERIALS = 5;
   var EQUIPMENT = [
@@ -400,7 +404,7 @@
     var eq = equipmentState(save);
     if (slot in eq.equipped) eq.equipped[slot] = null;
   }
-  /* 装備中アイテムの合計ステータス (表示用) */
+  /* 装備中アイテムの合計ステータス */
   function equipmentStats(save) {
     var eq = equipmentState(save);
     var out = { atk: 0, def: 0 };
@@ -410,6 +414,12 @@
       if (item) out[item.stat] += itemStat(item, eq.owned[id] || 0);
     });
     return out;
+  }
+  /* まもり → ライフ制モードの盾の枚数 (3.650)。def 1〜6 で1枚、7〜12 で2枚…と、
+     一番弱い防具でも必ず1枚は効くようにする (飾りの効果にしない) */
+  function defShields(save) {
+    var def = equipmentStats(save).def;
+    return def > 0 ? Math.ceil(def / 6) : 0;
   }
 
   /* ---------- 討伐バトル (プロトタイプ1: 討伐演出) ----------
@@ -432,28 +442,32 @@
     opts = opts || {};
     var hpPer = opts.hpPerQuestion || BATTLE_HP_PER_QUESTION;
     var maxHp = Math.max(1, totalQuestions || 0) * hpPer;
-    return { maxHp: maxHp, hp: maxHp, combo: 0, maxCombo: 0, totalDamage: 0, attacks: 0, defeated: false, damageScale: opts.damageScale || 1 };
+    return { maxHp: maxHp, hp: maxHp, combo: 0, maxCombo: 0, totalDamage: 0, attacks: 0, defeated: false, damageScale: opts.damageScale || 1, atkBonus: opts.atkBonus || 0 };
   }
-  // result: "○" | "△" | "×"。演出用の結果 (ダメージ量など) を返す
+  // result: "○" | "△" | "×"。演出用の結果 (ダメージ量など) を返す。
+  // atkBonus (3.650): 装備の「こうげき」をダメージに実際に加算する。○ は全額、△ は半分 (切り捨て)。
+  // fx.atkBonus に「この一撃で装備が上乗せした量」を入れて、画面で「そうび +○」と見せられるようにする
   function battleAttack(battle, result) {
-    var fx = { damage: 0, heal: 0, combo: battle.combo, defeated: battle.defeated, fled: false, mid: false };
+    var fx = { damage: 0, heal: 0, combo: battle.combo, defeated: battle.defeated, fled: false, mid: false, atkBonus: 0 };
     if (battle.defeated) return fx;
     var scale = battle.damageScale || 1; // 隠し強敵など、相手が強いバトルではダメージも倍率がかかる
+    var atk = battle.atkBonus || 0;
     if (result === "○") {
       battle.combo += 1;
       if (battle.combo > battle.maxCombo) battle.maxCombo = battle.combo;
-      var dmg = (BATTLE_BASE_DAMAGE + Math.min(battle.combo - 1, BATTLE_COMBO_BONUS_MAX) * BATTLE_COMBO_STEP) * scale;
+      var dmg = (BATTLE_BASE_DAMAGE + Math.min(battle.combo - 1, BATTLE_COMBO_BONUS_MAX) * BATTLE_COMBO_STEP) * scale + atk;
       battle.hp = Math.max(0, battle.hp - dmg);
       battle.totalDamage += dmg;
       battle.attacks += 1;
       if (battle.hp <= 0) battle.defeated = true;
-      fx.damage = dmg;
+      fx.damage = dmg; fx.atkBonus = atk;
     } else if (result === "△") {
-      battle.hp = Math.max(0, battle.hp - BATTLE_MID_DAMAGE * scale);
-      battle.totalDamage += BATTLE_MID_DAMAGE * scale;
+      var midAtk = Math.floor(atk / 2);
+      battle.hp = Math.max(0, battle.hp - (BATTLE_MID_DAMAGE * scale + midAtk));
+      battle.totalDamage += BATTLE_MID_DAMAGE * scale + midAtk;
       battle.attacks += 1;
       if (battle.hp <= 0) battle.defeated = true;
-      fx.damage = BATTLE_MID_DAMAGE * scale; fx.mid = true;
+      fx.damage = BATTLE_MID_DAMAGE * scale + midAtk; fx.mid = true; fx.atkBonus = midAtk;
     } else { // ×
       battle.combo = 0;
       var heal = Math.min(BATTLE_HEAL, battle.maxHp - battle.hp);
@@ -524,8 +538,9 @@
     var r = (typeof rng === "function" ? rng : Math.random)();
     return r < (typeof rate === "number" ? rate : SECRET_APPEAR_RATE);
   }
-  function createSecretBattle(totalQuestions) {
-    return createBattle(totalQuestions, { hpPerQuestion: SECRET_HP_PER_QUESTION, damageScale: SECRET_DAMAGE_SCALE });
+  function createSecretBattle(totalQuestions, opts) {
+    opts = opts || {};
+    return createBattle(totalQuestions, { hpPerQuestion: SECRET_HP_PER_QUESTION, damageScale: SECRET_DAMAGE_SCALE, atkBonus: opts.atkBonus || 0 });
   }
   function secretState(save) {
     if (!save.secret) save.secret = { encounters: 0, defeats: 0, firstDefeated: null, lastDefeated: null, title: null };
@@ -2124,7 +2139,7 @@
     EQUIPMENT: EQUIPMENT, EQUIPMENT_BY_ID: EQUIPMENT_BY_ID,
     equipmentState: equipmentState, itemStat: itemStat,
     forgeCost: forgeCost, canForge: canForge, forge: forge,
-    equip: equip, unequip: unequip, equipmentStats: equipmentStats,
+    equip: equip, unequip: unequip, equipmentStats: equipmentStats, defShields: defShields,
     chocoState: chocoState, chocoAllDone: chocoAllDone,
     chocoTipShown: chocoTipShown, chocoMarkTip: chocoMarkTip,
     chocoMilestone: chocoMilestone, chocoGreeting: chocoGreeting, chocoMarkShown: chocoMarkShown,

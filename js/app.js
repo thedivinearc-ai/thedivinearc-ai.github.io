@@ -1638,6 +1638,8 @@
       '<section class="panel versionrow"><div>📱 アプリのバージョン <b>' + esc(Core.APP_VERSION) + '</b></div>' +
       '<button class="rankbtn" data-reload="1">🔄 最新版に更新（キャッシュを上書き）</button>' +
       '<p class="note">画面が 古いままのときに 押してね。最新のアプリを 取り直して 開き直すよ。</p></section>' +
+      '<section class="panel"><h2>❓ あそびかた</h2><p>モンスターの見た目の意味や、装備・石・なかまのことを まとめたよ。</p>' +
+      '<button class="bigbtn" data-howto="1">あそびかたを 見る</button></section>' +
       partyPanelHTML() +
       profilePanelHTML() +
       gradeSelectorHTML() +
@@ -1817,7 +1819,7 @@
     var eq = Core.equipmentState(save);
     var st = Core.equipmentStats(save);
     return '<div>' + equipLineInner(eq) + '</div>' +
-      '<div>こうげき <b>' + st.atk + '</b> ／ まもり <b>' + st.def + '</b> <span class="note">（装備は「鍛冶屋」で作れるよ）</span></div>';
+      '<div>こうげき <b>' + st.atk + '</b>（バトルのダメージ +' + st.atk + '）／ まもり <b>' + st.def + '</b>（盾 ' + Core.defShields(save) + '枚） <span class="note">（装備は「鍛冶屋」で作れるよ）</span></div>';
   }
   function forgeCardHTML(item) {
     var eq = Core.equipmentState(save);
@@ -1831,6 +1833,8 @@
       ' <small>(' + (item.slot === "weapon" ? "武器" : "防具") + ')</small>' + (equipped ? ' <span class="cleared">装備中</span>' : '') + '</h3>' +
       '<p>' + statLabel + ' <b>' + (owned ? Core.itemStat(item, lv) : item.base) + '</b>' +
       (owned && lv < Core.FORGE_MAX_LEVEL ? '（強化で +' + item.per + '）' : '') +
+      (item.stat === "atk" ? ' <span class="note">バトルのダメージに +' + (owned ? Core.itemStat(item, lv) : item.base) + ' されるよ</span>'
+        : ' <span class="note">エンドレスなどで ミスを防ぐ盾 ' + Math.ceil((owned ? Core.itemStat(item, lv) : item.base) / 6) + '枚分だよ</span>') +
       ' ／ 材料：' + esc(item.type) + '素材（モンスターのタイプ「' + esc(item.type) + '」から手に入る）</p>';
     if (!cost) {
       html += '<p class="cleared">最大まで強化した！</p>';
@@ -1851,6 +1855,35 @@
     if (equipped) html += ' <button class="rankbtn" data-forge-unequip="' + esc(item.slot) + '">外す</button>';
     return html + '</section>';
   }
+  /* ================= あそびかた (3.650 新設) =================
+     実プレイヤーの声「武器防具や石の使い方が分からない/説明がない」への回答。
+     子供向けに、項目ごとに短い文+アイコンでまとめる */
+  function viewHowTo() {
+    app.innerHTML = '<h1 class="ptitle">❓ あそびかた</h1>' +
+      '<section class="panel"><h2>👾 モンスターの見た目</h2>' +
+      '<p>・色や形は、その漢字の「部首のタイプ」で決まるよ（みず・ひ・もり など）。</p>' +
+      '<p>・✨ <b>色ちがい</b>：たまに 色のちがう レアなモンスターが出るよ。倒すと 図鑑に記録がつくよ。</p>' +
+      '<p>・額のマーク（ほし・つき・ほうせき）や ほっぺは、その子の個性だよ。強さには関係ないよ。</p>' +
+      '<p>・上の学年の漢字ほど、顔つきが強そうになっていくよ。</p></section>' +
+      '<section class="panel"><h2>⚔️ 装備（武器・防具）</h2>' +
+      '<p>・作り方：🔨鍛冶屋で「🧩素材」と「🪙お金」を使って作るよ。素材は、モンスターを倒すと そのタイプの素材が 1個 もらえるよ。</p>' +
+      '<p>・<b>こうげき</b>：バトルのダメージに そのまま 足されるよ。正解したときに「そうび +○」と出るよ。</p>' +
+      '<p>・<b>まもり</b>：エンドレスと 一問入魂で、ミスしても ライフが減らない「🛡盾」になるよ（まもり 6 ごとに 盾 1枚）。</p>' +
+      '<p>・作っただけでは 身につかないよ。「そうびする」を押してね。強化すると 数字が上がるよ。</p></section>' +
+      '<section class="panel"><h2>💎 石</h2>' +
+      '<p>・集め方：クエストの正解で +1個、クリアで +10個。今日のクエストを 全部クリアすると +20個。ラッシュのコンボや完走でも もらえるよ。</p>' +
+      '<p>・使い道：ガチャ（100個で 1回）だけだよ。石は お金では買えないよ。</p></section>' +
+      '<section class="panel"><h2>🤝 サポート（なかま）</h2>' +
+      '<p>・ガチャで出たキャラを「なかま」で編成すると（3人まで）、クエストの ごほうびが増えるよ。</p>' +
+      '<p>・効果は キャラごとに ちがうよ（石が増える・お金が増える・素材が増える）。全部 本当に効くよ。</p>' +
+      '<p>・効いた分は、結果の画面で「🤝 なかまの応援ボーナス」と出るよ。</p></section>' +
+      '<section class="panel"><h2>🎰 ガチャと 🔨 鍛冶屋のちがい</h2>' +
+      '<p>・ガチャ：💎石で引く。サポートキャラが 出るよ（何が出るかは 運しだい）。</p>' +
+      '<p>・鍛冶屋：🧩素材と🪙お金で、欲しい装備を <b>確実に</b> 作れるよ（運じゃない）。</p></section>' +
+      '<button class="bigbtn" data-goback="1">ホームへ もどる</button>' + nav("home");
+    bindNav();
+  }
+
   function viewForge() {
     var eq = Core.equipmentState(save);
     var st = Core.equipmentStats(save);
@@ -1875,7 +1908,7 @@
       '<p>こうげき <b>' + st.atk + '</b> ／ まもり <b>' + st.def + '</b></p>' +
       walletHTML() +
       '<div class="mats">' + (mats || '<span class="note">素材はまだないよ。モンスターを倒すと、そのタイプの素材が手に入る。</span>') + '</div>' +
-      '<p class="note">ステータスは表示と所持まで。ボス戦への反映は後の段階で入ります。</p></section>' +
+      '<p class="note">こうげきは バトルのダメージに そのまま 足されるよ（正解のたびに「そうび +○」と出る）。まもりは エンドレスと 一問入魂で、ミスしても ライフが 減らない「盾」になるよ（まもり 6 ごとに 盾 1枚）。</p></section>' +
       '<h2 class="ptitle">武器を作る・強化する</h2>' + weapons +
       '<h2 class="ptitle">防具を作る・強化する</h2>' + armors +
       nav("forge");
@@ -3632,7 +3665,7 @@
     });
     if (!hasUnequipped) return null;
     markTip("equip");
-    return { id: "equip", text: "作った装備は「そうびする」を 押すと 身につけられるよ！装備すると ホームの『こうげき』と『まもり』の 数字が 上がるよ" };
+    return { id: "equip", text: "作った装備は「そうびする」を 押すと 身につけられるよ！こうげきは バトルのダメージが 増えて、まもりは エンドレスなどで ミスを防ぐ「盾」になるよ" };
   }
   /* クエスト結果画面用: 文脈ヒントを優先し、なければ一般ヒントを順番に1つだけ返す */
   function pickResultTip(droppedMats) {
@@ -3679,7 +3712,8 @@
       shiny: isShiny,
       secret: isSecret,
       secretLine: isSecret ? Core.pickSecretLine(Math.random) : null, // 出現時の決め台詞 (異名側データから抽選)
-      battle: isSecret ? Core.createSecretBattle(questions.length) : Core.createBattle(opts.battleQuestions || questions.length, opts.battleOpts),
+      battle: isSecret ? Core.createSecretBattle(questions.length, { atkBonus: Core.equipmentStats(save).atk })
+        : Core.createBattle(opts.battleQuestions || questions.length, Object.assign({}, opts.battleOpts, { atkBonus: Core.equipmentStats(save).atk })),
       battleFx: null, pendingResult: null
     };
     if (isSecret) { Core.recordSecretEncounter(save); persist(); }
@@ -3687,6 +3721,9 @@
     session.zukanBefore = Core.zukanSummary(save)(entriesForGrade());
     // ラッシュ: 級バンドごとの未出会い数を控える (制覇判定用。3.611)
     if (session.rush) session.rushBandBefore = rushBandBeforeCounts();
+    // まもりの盾 (3.650): ライフ制モードでは、装備の「まもり」がミスを防ぐ盾になる
+    if (session.endless) session.endless.shields = Core.defShields(save);
+    if (session.hardcore) session.hardcore.shields = Core.defShields(save);
     // 出題ローテーション: このクエストで出す問題を記録し、次回の構築で後回しにする (3.600)
     Core.recordQuestKeys(save, questions.map(function (q) { return Core.questKeyOf(q); }));
     persist();
@@ -3723,7 +3760,7 @@
     var colorCls = pct > 50 ? "hp-hi" : pct > 25 ? "hp-mid" : "hp-low";
     var html = '<div class="battlebar"><div class="hpbar ' + colorCls + '"><span style="width:' + pct + '%"></span></div>' +
       '<div class="hpnum">HP ' + b.hp + ' / ' + b.maxHp + '</div></div>';
-    if (fx && fx.damage > 0) html += '<div class="dmg-float">-' + fx.damage + (fx.mid ? ' 惜しい！' : '') + '</div>';
+    if (fx && fx.damage > 0) html += '<div class="dmg-float">-' + fx.damage + (fx.mid ? ' 惜しい！' : '') + (fx.atkBonus > 0 ? '（そうび +' + fx.atkBonus + '）' : '') + '</div>';
     else if (fx && fx.fled) html += '<div class="dmg-float heal">' + (fx.heal > 0 ? 'HP +' + fx.heal + ' ' : '') + 'にげかけた！</div>';
     if (b.combo >= 2) html += '<div class="combo-badge">' + b.combo + ' コンボ！</div>';
     if (fx && fx.defeated) html += '<div class="defeat-banner">⭐ たおした！ ⭐</div>';
@@ -3748,10 +3785,13 @@
         (session.secretLine ? '<p class="secret-line">「' + esc(session.secretLine) + '」</p>' : '') : '') +
       (session.shiny ? '<p class="shiny-banner">✨ 色ちがいの モンスターが あらわれた！</p>' : '') +
       (session.endless ? '<p class="challenge-line">♾️ エンドレス　ライフ ' + "❤️".repeat(Math.max(0, session.endless.lives)) + "🖤".repeat(Math.max(0, Core.ENDLESS_LIVES_SOLO - session.endless.lives)) +
+        (session.endless.shields ? '　🛡盾 ×' + session.endless.shields : '') +
         '　' + session.answers.filter(function (a) { return a.result === "○"; }).length + '問 正解 <button class="rankbtn" data-endlessquit="1">やめる</button></p>' : '') +
       (session.hardcore ? '<p class="challenge-line">💀 ハードコア（' + esc(Core.hardcoreDifficultyDef(session.hardcore.difficulty).name) + '）　' +
         session.hardcore.depth + ' / ' + session.hardcore.goal + '歩　ライフ ' + "❤️".repeat(Math.max(0, session.hardcore.lives)) +
+        (session.hardcore.shields ? '　🛡盾 ×' + session.hardcore.shields : '') +
         ' <button class="rankbtn" data-endlessquit="1">やめる</button></p>' : '') +
+      (session.shieldNote ? '<p class="challenge-line">' + esc(session.shieldNote) + '</p>' : '') +
       (session.rush && session.rush.mode === "continuous" ? '<p class="challenge-line">⚡ ラッシュ連続モード　' +
         session.answers.length + '問 こたえたよ（今のコンボ ' + (session.battle ? session.battle.combo : 0) + '）' +
         ' <button class="rankbtn" data-endlessquit="1">やめる（ここまで記録されるよ）</button></p>' : '') +
@@ -3828,15 +3868,27 @@
   }
 
   function answerCurrent(result) {
+    session.shieldNote = null; // 盾のメモは1問分だけ出す (3.650)
     var q = session.questions[session.idx];
     var typeByKanji = {};
     q.targetKanji.forEach(function (k) { var e = entryOf(k); typeByKanji[k] = e ? Core.typeOf(e) : "ふつう"; });
     session.answers.push({ kanjis: q.targetKanji.slice(), field: q.field, result: result, stamp: q.stamp || null, typeByKanji: typeByKanji });
-    // チャレンジ系: ライフと深度の管理 (× だけがライフを減らす。△は「惜しい」なので減らさない)
-    if (session.endless && result === "×") session.endless.lives -= 1;
+    // チャレンジ系: ライフと深度の管理 (× だけがライフを減らす。△は「惜しい」なので減らさない)。
+    // まもりの盾 (3.650): 盾が残っていれば、ライフの代わりに盾が1枚減る
+    if (result === "×") {
+      var ch = session.endless || session.hardcore;
+      if (ch && ch.shields > 0) {
+        ch.shields -= 1;
+        session.shieldNote = "🛡 まもりの装備が 守ってくれた！（盾は あと " + ch.shields + "枚）";
+        if (session.endless) { /* ライフは減らない */ }
+        result = result; // 記録上の結果は × のまま (学習記録は正直に: 原則5)
+        var shieldSaved = true;
+      }
+    }
+    if (session.endless && result === "×" && !shieldSaved) session.endless.lives -= 1;
     if (session.hardcore) {
       if (result === "○") session.hardcore.depth += 1;
-      else if (result === "×") session.hardcore.lives -= 1;
+      else if (result === "×" && !shieldSaved) session.hardcore.lives -= 1;
     }
     session.idx += 1;
     session.phase = "ask"; session.picked = null; session.shuffledChoices = null;
@@ -3916,6 +3968,15 @@
       Core.giveTicket(save); // 章クリアでお休み券
     }
     if (s.todayIdx != null && save.today.list[s.todayIdx]) save.today.list[s.todayIdx].done = true;
+    // デイリー全枠クリアボーナス (3.650): 1日1回だけ +20石。石の獲得ペースを
+    // 「毎日遊ぶ子が1〜2日に1回ガチャ」に合わせるための底上げ (実測は test_gear650)
+    var dailyLine = "";
+    if (!s.aborted && save.today.list.length === 3 && save.today.list.every(function (t) { return t.done; }) && !save.today.bonusPaid) {
+      save.today.bonusPaid = true;
+      save.wallet.stones += 20;
+      dailyLine = '<p class="challenge-result clear">🎉 今日のクエスト 全部クリア！ ボーナス 💎石 +20</p>';
+      trackEvent("daily_complete", { grade: currentKankenGrade(), stones: 20 });
+    }
     // チャレンジ記録と、ハードコア「むずかしい」制覇の確定報酬 (バッジ判定より前に記録する)
     var okAll = s.answers.filter(function (a) { return a.result === "○"; }).length;
     var endlessRec = null, hardcoreRec = null, hardcoreReward = null;
@@ -4068,6 +4129,7 @@
       challengeLine +
       bossLine +
       rushLine +
+      dailyLine +
       battleLine +
       shinyLine +
       (s.rush ? '<p class="zukan-gain">⚡ ラッシュ結果： ' + zukanGained + '体 あたらしく とうろく！（図鑑は ' + zukanAfter.seen + ' / ' + zukanAfter.total + '体）</p>'
@@ -4143,6 +4205,8 @@
       viewHome(0);
       return;
     }
+    var howtoBtn = closest("[data-howto]");
+    if (howtoBtn) { viewHowTo(); return; }
     var updBtn = closest("[data-updates]");
     if (updBtn) { updatesOpen = !updatesOpen; viewHome(0); return; }
     var gradeBtn = closest("[data-grade]");
