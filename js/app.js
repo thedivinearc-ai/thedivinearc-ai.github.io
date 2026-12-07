@@ -1154,6 +1154,37 @@
     used.ids = picker.usedIds; used.kf = picker.usedKF;
     return picker.out;
   }
+  /* ================= 下の級ラッシュ (3.610) =================
+     マスター発案: 飛び級で上の級から始めた子は、下の級の漢字 (六級なら小1〜小4の642字) と
+     ほぼ出会えないまま図鑑が埋まらない。その未出会いの漢字だけを、読み問題中心で
+     テンポよく連続出題して「顔見せ+実力チェック」をするモード。
+     記録は通常クエストと同じ (SRS・図鑑・スタンプに反映し、間違えた字は復習対象に入る) */
+  var RUSH_QUESTION_COUNT = 20;
+  function rushTargetEntries() {
+    var maxG = maxSchoolGrade();
+    return entriesForGrade().filter(function (e) {
+      return e.g < maxG && Core.monsterStatus(save, e.k) === "unseen";
+    });
+  }
+  function buildRushQuest() {
+    var picker = makeSessionPicker(RUSH_QUESTION_COUNT);
+    var entries = shuffle(rushTargetEntries());
+    for (var i = 0; i < entries.length && picker.out.length < RUSH_QUESTION_COUNT; i++) {
+      var e = entries[i];
+      var q = genReadingQ(e, Math.random() < 0.5 ? "on" : "kun")
+        || genReadingQ(e, "on") || genReadingQ(e, "kun")
+        || genRadicalQ(e) || genStrokeQ(e);
+      if (q) picker.take(q);
+    }
+    return picker.out; // テンポ重視: 出題順はシャッフル済みのまま (追加の並び替えはしない)
+  }
+  function startRush() {
+    var qs = buildRushQuest();
+    if (!qs.length) { alert("下の級の漢字は 全部 出会えたよ！"); return; }
+    trackEvent("rush_start", { grade: currentKankenGrade(), count: qs.length });
+    startQuest(qs, { label: "⚡ 下の級ラッシュ", field: "読み", rush: true });
+  }
+
   function startEndless() {
     var used = { ids: {}, kf: {} };
     var qs = buildChallengeBatch(used, null);
@@ -1775,6 +1806,17 @@
       '<h3>💀 一問入魂ハードコア</h3><p>正解で 1歩すすむ。' + Core.HARDCORE_GOAL + '歩で ゴール！まちがえたら 終わり（かんたんは 1回だけ ゆるされるよ）。むずかしいで ゴールすると 最高レアの ごほうび！</p>' +
       '<div>' + hcBtns + '</div>' +
       '<button class="bigbtn" data-hcstart="1">ハードコアに ちょうせん</button></section>';
+    // 下の級ラッシュ (3.610): 下の級の未出会いの漢字が残っている時だけ入口を出す
+    var rushPanel = "";
+    if (adminOn("rush")) {
+      var rushLeft = rushTargetEntries().length;
+      rushPanel = '<section class="panel"><h2>⚡ 下の級ラッシュ</h2>' +
+        '<p>下の級の、まだ 出会っていない 漢字だけが どんどん 出てくるよ。読みの もんだいで サクサク すすんで、図鑑を うめよう！まちがえた 漢字は ふくしゅうに 出るよ。</p>' +
+        (rushLeft > 0
+          ? '<p class="note">下の級で まだ 出会っていない 漢字： ' + rushLeft + '字</p><button class="bigbtn" data-rush="1">ラッシュに ちょうせん（' + RUSH_QUESTION_COUNT + '問）</button>'
+          : '<p class="note">🎉 下の級の 漢字は 全部 出会えたよ！</p><button class="bigbtn" disabled>ラッシュに ちょうせん</button>') +
+        '</section>';
+    }
     // 章ボス (3.590): 次に倒すべき章ボス (挑戦可能で未討伐の最初の章) を目立たせる
     var nextBossField = null;
     fieldsForGrade().forEach(function (f) {
@@ -1804,7 +1846,7 @@
         (f === "書き取り" ? '<p class="warn">書き取りは本番でいちばん大きい40点！</p>' : '') +
         '<p class="intro">' + esc(ch ? ch.intro : "") + '</p><div class="ranks">' + ranks + '</div>' + bossHTML + '</section>';
     }).join("");
-    app.innerHTML = '<h1 class="ptitle">クエストをえらぶ</h1>' + gradeSelectorHTML() + diffPanel + examPanelHTML() + challengePanel + cards + nav("quests");
+    app.innerHTML = '<h1 class="ptitle">クエストをえらぶ</h1>' + gradeSelectorHTML() + diffPanel + examPanelHTML() + challengePanel + rushPanel + cards + nav("quests");
   }
 
   function viewZukan(filter) {
@@ -3527,6 +3569,7 @@
       difficulty: questDifficulty(),
       endless: opts.endless || null,
       hardcore: opts.hardcore || null,
+      rush: opts.rush || null, // 下の級ラッシュ (3.610)
       boss: opts.boss || null, // 章ボス戦 (3.590): { field, kanji }
       shiny: isShiny,
       secret: isSecret,
@@ -3859,7 +3902,8 @@
       bossLine +
       battleLine +
       shinyLine +
-      (zukanGained > 0 ? '<p class="zukan-gain">📖 今日 図鑑が ' + zukanGained + '体 ふえた！（図鑑は ' + zukanAfter.seen + ' / ' + zukanAfter.total + '体）</p>' : '') +
+      (s.rush ? '<p class="zukan-gain">⚡ ラッシュ結果： ' + zukanGained + '体 あたらしく とうろく！（図鑑は ' + zukanAfter.seen + ' / ' + zukanAfter.total + '体）</p>'
+        : (zukanGained > 0 ? '<p class="zukan-gain">📖 今日 図鑑が ' + zukanGained + '体 ふえた！（図鑑は ' + zukanAfter.seen + ' / ' + zukanAfter.total + '体）</p>' : '')) +
       (levelAfter > levelBefore ? '<p class="levelup">⭐ レベルアップ！ ' + esc(Core.playerName(save)) + ' は Lv.' + levelAfter + ' になった！</p>' : '') +
       (chocoLine ? '<div class="choco-result">' + chocoHTML(chocoLine, 76) + '</div>' : '') +
       chocoTipHTML(resultTip) +
@@ -4110,6 +4154,8 @@
     if (endlessBtn) { startEndless(); return; }
     var hcStartBtn = closest("[data-hcstart]");
     if (hcStartBtn) { startHardcore(); return; }
+    var rushBtn = closest("[data-rush]");
+    if (rushBtn) { startRush(); return; }
     var endlessQuitBtn = closest("[data-endlessquit]");
     if (endlessQuitBtn) { if (session) { session.aborted = true; finishQuest(); } return; }
     var psBtn = closest("[data-pswitch]");
