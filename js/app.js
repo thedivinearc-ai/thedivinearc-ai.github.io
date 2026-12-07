@@ -27,7 +27,7 @@
   /* ================= 級 (漢検の級) ================= */
   // 選択中の漢検の級: 6=六級 (累計835字・小5まで) / 5=五級 (累計1,026字・小6まで) /
   // 9=九級 (累計240字・小2まで、3.640で本実装)。7級・8級・10級は順次追加する
-  var IMPLEMENTED_GRADES = [6, 5, 9, 7, 8]; // 冒険モードで選べる級 (本実装済み)
+  var IMPLEMENTED_GRADES = [6, 5, 9, 7, 8, 10]; // 冒険モードで選べる級 (本実装済み)
   var GRADE_SCHOOL_YEAR = { 10: 1, 9: 2, 8: 3, 7: 4, 6: 5, 5: 6 }; // 級 -> その級の新規学年 (= 累計の上限学年)
   var GRADE_LABELS = { 10: "十級", 9: "九級", 8: "八級", 7: "七級", 6: "六級", 5: "五級" };
   function currentKankenGrade() { return IMPLEMENTED_GRADES.indexOf(save.grade) >= 0 ? save.grade : 6; }
@@ -2497,6 +2497,7 @@
   var simpleSession = null; // { gradeId, questions, idx, picked, correct }
   function simpleEntryHTML() {
     if (!adminOn("simpleMode")) return ""; // フラグOFFなら入口自体を出さない
+    if (!simpleGradeIds().length) return ""; // 未実装の小学生級が無くなったら入口も畳む (3.643で全級本実装)
     return '<section class="panel"><h2>シンプルモード（れんしゅう）</h2>' +
       '<p>まだ できていない級を、クイズだけで さきに れんしゅうできるよ。</p>' +
       '<button class="bigbtn" data-simple="1">シンプルモードを ひらく</button></section>';
