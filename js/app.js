@@ -897,13 +897,19 @@
       choices: shuffle(cand.map(function (n) { return n + "画"; })), grade: currentKankenGrade(), auto: true
     };
   }
-  function autoForField(field, difficulty, excludeIds) {
+  function autoForField(field, difficulty, excludeIds, opts) {
     // 難易度ごとの学年プール。五級では新規の6年生を中心にしつつ下級も混ぜる (六級の従来プールは不変)
     var g5mode = currentKankenGrade() === 5;
     var grades = difficulty === "難" ? (g5mode ? [6, 5] : [5])
       : difficulty === "中" ? (g5mode ? [6, 4, 5, 3] : [4, 5, 3])
       : (g5mode ? [1, 2, 3, 5, 6] : [1, 2, 3, 5]);
     var entries = shuffle(entriesForGrade().filter(function (e) { return grades.indexOf(e.g) >= 0; }));
+    // 未出会いの漢字を優先する (3.600): 分野クエストの自動生成は、まだ出会っていない漢字から先に作る
+    if (opts && opts.preferUnseen) {
+      entries = entries.map(function (e, i) { return { e: e, i: i, u: Core.monsterStatus(save, e.k) === "unseen" ? 0 : 1 }; })
+        .sort(function (a, b) { return a.u - b.u || a.i - b.i; })
+        .map(function (x) { return x.e; });
+    }
     var out = [];
     for (var i = 0; i < entries.length; i++) {
       var q = null;
@@ -970,26 +976,48 @@
     return { take: take, out: out, usedIds: usedIds, usedKF: usedKF };
   }
 
+  /* ================= クエスト出題ローテーション (3.600) =================
+     前回のクエストで出た問題を後回しにする (安定ソート。同点は元の順序を維持)。
+     プールが足りない分野では後回しにされた分もそのまま使うので、被りは許容される */
+  function rotDefer(qs) {
+    var last = Core.questLastKeySet(save);
+    if (!Object.keys(last).length) return qs;
+    var fresh = [], stale = [];
+    qs.forEach(function (q) { (last[Core.questKeyOf(q)] ? stale : fresh).push(q); });
+    return fresh.concat(stale);
+  }
+  function hasUnseenTarget(q) {
+    return (q.targetKanji || []).some(function (k) { return Core.monsterStatus(save, k) === "unseen"; });
+  }
+  /* 未出会いの漢字を含む問題を前に寄せる (安定ソート) */
+  function unseenFirstSort(qs) {
+    var withU = [], without = [];
+    qs.forEach(function (q) { (hasUnseenTarget(q) ? withU : without).push(q); });
+    return withU.concat(without);
+  }
+
   /* ================= クエスト構築 ================= */
-  function buildFieldQuest(field, rank) {
+  function buildFieldQuest(field, rank, opts) {
     var diffs = rank === 1 ? ["易", "中"] : rank === 2 ? ["中", "易", "難"] : ["難", "中"];
     var pool = poolQuestionsForDifficulty().filter(function (q) { return q.field === field; });
     var ordered = [];
     diffs.forEach(function (d) { ordered = ordered.concat(shuffle(pool.filter(function (q) { return q.difficulty === d; }))); });
     ordered = ordered.concat(shuffle(pool));
     ordered = biasOrder(ordered);
+    ordered = rotDefer(ordered); // 前回出た問題は後回し (3.600)
+    if (opts && opts.unseenFirst) ordered = unseenFirstSort(ordered); // デイリーの新規比率を寄せる (3.600)
     var picker = makeSessionPicker(10);
     ordered.forEach(function (q) { picker.take(q); });
     if (picker.out.length < 10) {
-      autoForField(field, rank === 1 ? "易" : rank === 2 ? "中" : "難", picker.usedIds).forEach(function (q) { picker.take(q); });
+      autoForField(field, rank === 1 ? "易" : rank === 2 ? "中" : "難", picker.usedIds, { preferUnseen: true }).forEach(function (q) { picker.take(q); });
     }
     // 分野プールが尽きたら、重複させる代わりに級プール全体 (他分野) → 自動生成で補充する
     if (picker.out.length < 10) {
-      shuffle(poolQuestionsForDifficulty().slice()).forEach(function (q) { picker.take(q); });
+      rotDefer(shuffle(poolQuestionsForDifficulty().slice())).forEach(function (q) { picker.take(q); });
     }
     if (picker.out.length < 10) {
       ["読み", "部首", "総画数"].forEach(function (f) {
-        autoForField(f, "中", picker.usedIds).forEach(function (q) { picker.take(q); });
+        autoForField(f, "中", picker.usedIds, { preferUnseen: true }).forEach(function (q) { picker.take(q); });
       });
     }
     return shuffle(picker.out);
@@ -1078,9 +1106,9 @@
     return shuffle(picker.out);
   }
   function buildNewQuest() {
-    var unseenQ = shuffle(poolQuestionsForDifficulty().filter(function (q) {
+    var unseenQ = rotDefer(shuffle(poolQuestionsForDifficulty().filter(function (q) {
       return q.targetKanji.some(function (k) { return Core.monsterStatus(save, k) === "unseen"; });
-    }));
+    })));
     var picker = makeSessionPicker(10);
     unseenQ.forEach(function (q) { picker.take(q); });
     if (picker.out.length < 10) {
@@ -1092,7 +1120,7 @@
     }
     return shuffle(picker.out);
   }
-  function buildStrongQuest() {
+  function buildStrongQuest(unseenFirst) {
     var acc = Core.fieldAccuracy(save);
     var fields = fieldsForGrade(); // 得意分野は現在の級の分野からだけ選ぶ (級が違う分野の履歴に引っ張られない)
     var best = "読み", bestRate = -1;
@@ -1100,7 +1128,7 @@
       if (fields.indexOf(f) < 0) return;
       if (acc[f].total >= 5) { var r = acc[f].ok / acc[f].total; if (r > bestRate) { bestRate = r; best = f; } }
     });
-    return { field: best, questions: buildFieldQuest(best, 2) };
+    return { field: best, questions: buildFieldQuest(best, 2, unseenFirst ? { unseenFirst: true } : null) };
   }
   /* ================= チャレンジ (エンドレス/ハードコア, 3.60) ================= */
   var hcDifficulty = "normal"; // ハードコアの難易度選択 (画面上の選択状態。記録は難易度ごとにセーブ/端末へ)
@@ -1156,11 +1184,13 @@
       }
       return;
     }
-    var strong = buildStrongQuest();
     // 復習対象が0体の間 (初回など) は、復習枠を「新規のつづき」に差し替える (まだ起きていない再戦を前提にしない)
     var second = Core.reviewTargetCount(save) > 0
       ? { kind: "review", label: STORY.daily.review, done: false, questions: buildReviewQuest() }
       : { kind: "new2", label: STORY.daily.new2, done: false, questions: buildNewQuest() };
+    // 復習枠がある日は、新規枠だけでは全体の1/3に届きにくいので、得意分野枠でも
+    // 未出会いの漢字の問題を前に寄せて、デイリー全体で未出会い比率を確保する (3.600)
+    var strong = buildStrongQuest(second.kind === "review");
     save.today = {
       date: today,
       grade: currentKankenGrade(),
@@ -3505,6 +3535,11 @@
       battleFx: null, pendingResult: null
     };
     if (isSecret) { Core.recordSecretEncounter(save); persist(); }
+    // 図鑑の進捗表示用に、開始時点の「出会った数」を覚えておく (3.600)
+    session.zukanBefore = Core.zukanSummary(save)(entriesForGrade());
+    // 出題ローテーション: このクエストで出す問題を記録し、次回の構築で後回しにする (3.600)
+    Core.recordQuestKeys(save, questions.map(function (q) { return Core.questKeyOf(q); }));
+    persist();
     var startParams = { field: session.field, question_count: questions.length, grade: currentKankenGrade() };
     var rankMatch = opts.questKey ? String(opts.questKey).match(/★(\d+)/) : null;
     if (rankMatch) startParams.rank = +rankMatch[1];
@@ -3751,6 +3786,9 @@
       }
       trackEvent("chapter_boss_finish", { field: s.boss.field, defeated: bDefeated ? 1 : 0 });
     }
+    // 図鑑の進捗 (3.600): このクエストで新しく出会えた数を数える
+    var zukanAfter = Core.zukanSummary(save)(entriesForGrade());
+    var zukanGained = s.zukanBefore ? Math.max(0, zukanAfter.seen - s.zukanBefore.seen) : 0;
     var newBadges = checkBadges();
     // チョコのお祝い: レベルアップを最優先。次いで未表示の節目 (ストリーク/図鑑/本番)、今日のクエスト全完了のねぎらい
     var chocoG = null;
@@ -3821,6 +3859,7 @@
       bossLine +
       battleLine +
       shinyLine +
+      (zukanGained > 0 ? '<p class="zukan-gain">📖 今日 図鑑が ' + zukanGained + '体 ふえた！（図鑑は ' + zukanAfter.seen + ' / ' + zukanAfter.total + '体）</p>' : '') +
       (levelAfter > levelBefore ? '<p class="levelup">⭐ レベルアップ！ ' + esc(Core.playerName(save)) + ' は Lv.' + levelAfter + ' になった！</p>' : '') +
       (chocoLine ? '<div class="choco-result">' + chocoHTML(chocoLine, 76) + '</div>' : '') +
       chocoTipHTML(resultTip) +

@@ -9,7 +9,7 @@
      第3位は 0 に戻す (3.511 → 3.520)／メジャーアップ = 整数部を +1 し小数部は 000 (3.520 → 4.000)。
      フッター表示はこの値を出し、SWキャッシュ名は "mojinokuni-v" + この文字列と一致させること
      (sw.js はこの定数を参照できないため、test_version.js が両者の一致を検証する) */
-  var APP_VERSION = "3.592";
+  var APP_VERSION = "3.600";
   var QUESTIONS_PER_QUEST = 10;
   var LOGIN_STONES = 10;
   var TICKET_MAX = 3;
@@ -201,7 +201,8 @@
       support: { owned: {}, formation: [] }, // プロトタイプ3: サポート所持 {id:{count,firstAt}} と編成 (最大3人)。旧セーブは loadSave が補完
       choco: { seen: {}, greetDate: null, tips: {} }, // 案内キャラ「チョコ」: seen = 節目キー -> 表示した日 / greetDate = 初回あいさつを出した日 / tips = アドバイス表示済み (tipId -> 日付、プロフィールごと1回だけ)
       exam: { history: [], current: null }, // 模試 (こどもモード): history = 結果の記録 (プロフィールごと) / current = 進行中の模試 (中断・再開用)。旧セーブは loadSave が補完
-      serious: { tickets: { "6": 1, "5": 1 }, current: null, history: [], mastered: {}, suggest: {} } // シリアスモード (第2波): お試しチケット (級ごと1枚) / 進行中の受験 / 結果の記録 / 模試で正解できた漢字 / チケット提案の表示記録。旧セーブは loadSave が補完
+      serious: { tickets: { "6": 1, "5": 1 }, current: null, history: [], mastered: {}, suggest: {} }, // シリアスモード (第2波): お試しチケット (級ごと1枚) / 進行中の受験 / 結果の記録 / 模試で正解できた漢字 / チケット提案の表示記録。旧セーブは loadSave が補完
+      questRotation: { lastKeys: [] } // クエスト出題ローテーション (3.600): 前回のクエストで出た問題のキー一覧。次回の出題で後回しにするためだけの記録で、学習データ (SRS・図鑑・報酬) には影響しない。旧セーブは normalizeProfile が補完
     };
   }
   /* ---------- マルチプロフィール対応のセーブ読み書き ----------
@@ -219,7 +220,7 @@
     for (var k in d) { if (p[k] === undefined) p[k] = d[k]; }
     /* ネストした欠損への防御 (3.571 B-1): 主要なサブオブジェクトは中身も既定値で補完する。
        旧形式セーブや破損データで streak.studyDates 等が欠けても落ちないようにする */
-    ["player", "settings", "wallet", "streak", "equipment", "challenge", "choco", "exam", "serious", "support", "today"].forEach(function (k) {
+    ["player", "settings", "wallet", "streak", "equipment", "challenge", "choco", "exam", "serious", "support", "today", "questRotation"].forEach(function (k) {
       if (p[k] && typeof p[k] === "object" && d[k] && typeof d[k] === "object") {
         for (var k2 in d[k]) { if (p[k][k2] === undefined) p[k][k2] = d[k][k2]; }
       }
@@ -1146,6 +1147,31 @@
   function recordSeriousIds(save, grade, ids) {
     var st = seriousState(save);
     st.rotation[String(grade)] = (ids || []).slice();
+  }
+  /* ================= クエスト出題ローテーション (3.600) =================
+     実プレイヤーの声「何回しても同じ問題が多い」への対応。模試 (3.592) と同じ考え方を
+     通常クエストにも広げる。前回のクエストで出た問題を記録しておき、次回のクエスト構築で
+     後回しにする (プールが足りない分野では被りを許容する)。
+     自動生成問題は ID が毎回変わるため、キーで識別する:
+       作問済み = "q:" + 問題ID / 自動生成 = "auto:" + 対象漢字 + "|" + 分野 + "|" + スタンプ
+     この記録は出題順のためだけのもので、学習データ (SRS・図鑑・報酬) には一切影響しない */
+  function questRotationState(save) {
+    if (!save.questRotation || typeof save.questRotation !== "object") save.questRotation = { lastKeys: [] };
+    if (!Array.isArray(save.questRotation.lastKeys)) save.questRotation.lastKeys = [];
+    return save.questRotation;
+  }
+  function questKeyOf(q) {
+    if (!q) return "";
+    if (q.auto) return "auto:" + ((q.targetKanji && q.targetKanji[0]) || "") + "|" + (q.field || "") + "|" + (q.stamp || "");
+    return "q:" + (q.id || "");
+  }
+  function questLastKeySet(save) {
+    var set = {};
+    questRotationState(save).lastKeys.forEach(function (k) { set[k] = true; });
+    return set;
+  }
+  function recordQuestKeys(save, keys) {
+    questRotationState(save).lastKeys = (keys || []).slice(0, 80);
   }
   function seriousSuggestOf(save, grade) {
     var st = seriousState(save);
@@ -2129,6 +2155,7 @@
     canStartSerious: canStartSerious, seriousDiagnosis: seriousDiagnosis,
     startSerious: startSerious, answerSeriousItem: answerSeriousItem,
     seriousLastIds: seriousLastIds, recordSeriousIds: recordSeriousIds,
+    questKeyOf: questKeyOf, questLastKeySet: questLastKeySet, recordQuestKeys: recordQuestKeys,
     seriousRemainingSec: seriousRemainingSec, seriousSectionProgress: seriousSectionProgress,
     seriousSectionCleared: seriousSectionCleared, finishSerious: finishSerious,
     abandonSerious: abandonSerious, latestSerious: latestSerious, seriousHistory: seriousHistory,
