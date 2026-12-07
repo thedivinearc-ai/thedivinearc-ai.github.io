@@ -2493,8 +2493,11 @@
           '<button class="scorebtn ng" data-examscore="×">× かけなかった</button></div>';
       }
     } else {
+      // 選択肢は問題ごとにシャッフルして item にメモ化する (再描画で順序が変わらない。3.592)
+      // ※データ側は choices[0]=正解 の convention のため、そのまま出すと「全部1番」で高得点になる
+      var examChoices = item.shuffledChoices || (item.shuffledChoices = shuffle(q.choices || []));
       body = '<p class="qtext">' + esc(q.question) + '</p><div class="choices">' +
-        (q.choices || []).map(function (c) { return '<button class="choicebtn" data-examchoice="' + esc(c) + '">' + esc(c) + '</button>'; }).join("") + '</div>';
+        examChoices.map(function (c) { return '<button class="choicebtn" data-examchoice="' + esc(c) + '">' + esc(c) + '</button>'; }).join("") + '</div>';
     }
     app.innerHTML = '<section class="panel examplay">' + head + body +
       '<p class="note">模試の途中でもホームにもどれるよ（記録は残って、つづきから再開できます）。</p>' +
@@ -2584,10 +2587,14 @@
     var grade = currentKankenGrade();
     var perField = (kind === "mock" ? Core.SERIOUS_MOCK_PER_FIELD[grade] : Core.SERIOUS_FULL_PER_FIELD[grade]) || 3;
     var used = {}, usedText = {}, usedKanjiField = {}, out = [];
+    // 出題ローテーション (3.592): 前回出た問題は後回しにし、プールに余裕がある分野では
+    // 前回と被らないようにする。プールが足りない分野では被りを許容して埋める
+    var lastIds = Core.seriousLastIds(save, grade);
     fieldsForGrade().forEach(function (f) {
       var picked = [];
-      function take(q) {
+      function take(q, allowRepeat) {
         if (!q || used[q.id] || picked.length >= perField) return;
+        if (!allowRepeat && lastIds[q.id]) return;
         var key = q.question + "|" + q.answer;
         if (usedText[key]) return;
         if (q.auto) { // 自動生成は同じ分野で同じ漢字を重ねない
@@ -2597,8 +2604,11 @@
         }
         used[q.id] = true; usedText[key] = true; picked.push(q);
       }
-      shuffle(questionsForGrade().filter(function (q) { return q.field === f; })).forEach(take);
-      ["中", "難", "易"].forEach(function (d) { if (picked.length < perField) autoForField(f, d, used).forEach(take); });
+      var pool = shuffle(questionsForGrade().filter(function (q) { return q.field === f; }));
+      pool.forEach(function (q) { take(q, false); });
+      ["中", "難", "易"].forEach(function (d) { if (picked.length < perField) autoForField(f, d, used).forEach(function (q) { take(q, false); }); });
+      if (picked.length < perField) pool.forEach(function (q) { take(q, true); });
+      if (picked.length < perField) ["中", "難", "易"].forEach(function (d) { if (picked.length < perField) autoForField(f, d, used).forEach(function (q) { take(q, true); }); });
       picked.sort(function (a, b) { return (DIFF_RANK[a.difficulty] || 2) - (DIFF_RANK[b.difficulty] || 2); });
       out = out.concat(picked);
     });
@@ -2703,6 +2713,7 @@
     var qs = buildSeriousSet(kind);
     if (!qs.length) { alert("問題が足りないみたいです"); return; }
     if (kind === "trial" && !Core.useSeriousTicket(save, g)) { viewSeriousStart(kind); return; }
+    Core.recordSeriousIds(save, g, qs.map(function (q) { return q.id; })); // 次回の抽選で後回しにする (3.592)
     Core.startSerious(save, { kind: kind, format: format, grade: g, questions: qs, nowMs: Date.now() });
     persist();
     trackEvent("serious_start", { kind: kind, format: format, grade: g, count: qs.length });
@@ -2749,8 +2760,11 @@
           '<button class="scorebtn ng" data-serious-score="×">× かけなかった</button></div>';
       }
     } else {
+      // 選択肢は問題ごとにシャッフルして item にメモ化する (再描画で順序が変わらない。3.592)
+      // ※データ側は choices[0]=正解 の convention のため、そのまま出すと「全部1番」で高得点になる
+      var seriousChoices = item.shuffledChoices || (item.shuffledChoices = shuffle(q.choices || []));
       body = '<p class="qtext">' + esc(q.question) + '</p><div class="choices">' +
-        (q.choices || []).map(function (c) { return '<button class="choicebtn serious-choice" data-serious-choice="' + esc(c) + '">' + esc(c) + '</button>'; }).join("") + '</div>';
+        seriousChoices.map(function (c) { return '<button class="choicebtn serious-choice" data-serious-choice="' + esc(c) + '">' + esc(c) + '</button>'; }).join("") + '</div>';
     }
     app.innerHTML = '<div class="serious-wrap"><section class="panel serious-panel serious-play">' + head + body +
       '<p class="note">' + (cur.format === "challenge" ? '本番チャレンジは、途中で出ても時計は進み続けます。' : '分割モードは、ここまでで休んでも大問の区切りから再開できます。') + '</p>' +

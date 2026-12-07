@@ -9,7 +9,7 @@
      第3位は 0 に戻す (3.511 → 3.520)／メジャーアップ = 整数部を +1 し小数部は 000 (3.520 → 4.000)。
      フッター表示はこの値を出し、SWキャッシュ名は "mojinokuni-v" + この文字列と一致させること
      (sw.js はこの定数を参照できないため、test_version.js が両者の一致を検証する) */
-  var APP_VERSION = "3.591";
+  var APP_VERSION = "3.592";
   var QUESTIONS_PER_QUEST = 10;
   var LOGIN_STONES = 10;
   var TICKET_MAX = 3;
@@ -1130,7 +1130,22 @@
     if (!Array.isArray(st.history)) st.history = [];
     if (!st.mastered || typeof st.mastered !== "object") st.mastered = {};
     if (!st.suggest || typeof st.suggest !== "object") st.suggest = {};
+    if (!st.rotation || typeof st.rotation !== "object") st.rotation = {};
     return st;
+  }
+  /* 出題ローテーション専用の記録 (3.592): プロフィール×級ごとに前回の出題IDセットを覚え、
+     次回の抽選で後回しにするためのもの。模試の結果・SRS・図鑑とは完全に分離し、
+     ここへの記録が学習データに影響することはない */
+  function seriousLastIds(save, grade) {
+    var st = seriousState(save);
+    var arr = st.rotation[String(grade)];
+    var set = {};
+    (Array.isArray(arr) ? arr : []).forEach(function (id) { set[id] = true; });
+    return set;
+  }
+  function recordSeriousIds(save, grade, ids) {
+    var st = seriousState(save);
+    st.rotation[String(grade)] = (ids || []).slice();
   }
   function seriousSuggestOf(save, grade) {
     var st = seriousState(save);
@@ -2113,6 +2128,7 @@
     seriousReminders: seriousReminders, markSeriousReminded: markSeriousReminded,
     canStartSerious: canStartSerious, seriousDiagnosis: seriousDiagnosis,
     startSerious: startSerious, answerSeriousItem: answerSeriousItem,
+    seriousLastIds: seriousLastIds, recordSeriousIds: recordSeriousIds,
     seriousRemainingSec: seriousRemainingSec, seriousSectionProgress: seriousSectionProgress,
     seriousSectionCleared: seriousSectionCleared, finishSerious: finishSerious,
     abandonSerious: abandonSerious, latestSerious: latestSerious, seriousHistory: seriousHistory,
