@@ -9,7 +9,7 @@
      第3位は 0 に戻す (3.511 → 3.520)／メジャーアップ = 整数部を +1 し小数部は 000 (3.520 → 4.000)。
      フッター表示はこの値を出し、SWキャッシュ名は "mojinokuni-v" + この文字列と一致させること
      (sw.js はこの定数を参照できないため、test_version.js が両者の一致を検証する) */
-  var APP_VERSION = "3.651";
+  var APP_VERSION = "3.660";
   var QUESTIONS_PER_QUEST = 10;
   var LOGIN_STONES = 10;
   var TICKET_MAX = 3;
@@ -204,7 +204,8 @@
       serious: { tickets: { "6": 1, "5": 1 }, current: null, history: [], mastered: {}, suggest: {} }, // シリアスモード (第2波): お試しチケット (級ごと1枚) / 進行中の受験 / 結果の記録 / 模試で正解できた漢字 / チケット提案の表示記録。旧セーブは loadSave が補完
       questRotation: { lastKeys: [] }, // クエスト出題ローテーション (3.600): 前回のクエストで出た問題のキー一覧。次回の出題で後回しにするためだけの記録で、学習データ (SRS・図鑑・報酬) には影響しない。旧セーブは normalizeProfile が補完
       rushClears: {}, // 下の級ラッシュの級バンド制覇記録 (学年 -> 日付。3.611)。旧セーブは loadSave が補完
-      rushBest: 0 // 下の級ラッシュ連続モードの自己ベスト (最大連続正解。3.611)。旧セーブは loadSave が補完
+      rushBest: 0, // 下の級ラッシュ連続モードの自己ベスト (最大連続正解。3.611)。旧セーブは loadSave が補完
+      introSeen: false // はじめの一歩 (3.660): 初回案内を一度でも見たか。旧セーブは normalizeProfile が補完
     };
   }
   /* ---------- マルチプロフィール対応のセーブ読み書き ----------
@@ -290,6 +291,140 @@
     } else {
       storage.setItem(SAVE_KEY, JSON.stringify(save));
     }
+  }
+
+  /* ---------- セーブ引き継ぎコード (3.660) ----------
+     形式: "MOJI1." + base64url(payloadJSON)
+     payloadJSON: { v:1, at:"<ISO日時>", sha:"<FNV-1a 8桁16進>", data:"<SAVE_KEY の中身の生JSON文字列>" }
+     - data はコンテナ形式 (version 2) でも旧形式 (単一プロフィール) でもそのまま入る。
+       読み込み時は loadSave に通すので、旧形式は自動移行される。
+     - 検証は「書く前」にすべて済ませる: 接頭辞 → base64復号 → JSON解析 → v確認 →
+       sha照合 → data の JSON解析 → 構造確認 → 別ストレージでの loadSave 試験。
+       どれか1つでも失敗したら本物の storage には一切触らない。
+     - base64 は btoa/atob に頼らない自前実装 (テスト用 vm 環境に btoa が無いため)。
+       UTF-8 対応で日本語の名前もそのまま入る。 */
+  function transferHash(s) {
+    var h = 0x811c9dc5; // FNV-1a 32bit
+    for (var i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    var out = h.toString(16);
+    while (out.length < 8) out = "0" + out;
+    return out;
+  }
+  var TRANSFER_B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  function transferUtf8Bytes(s) {
+    var bytes = [];
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c < 0x80) { bytes.push(c); }
+      else if (c < 0x800) { bytes.push(0xc0 | (c >> 6)); bytes.push(0x80 | (c & 0x3f)); }
+      else if (c >= 0xd800 && c < 0xdc00 && i + 1 < s.length) {
+        var c2 = s.charCodeAt(i + 1);
+        if (c2 >= 0xdc00 && c2 < 0xe000) {
+          var cp = 0x10000 + ((c - 0xd800) << 10) + (c2 - 0xdc00);
+          bytes.push(0xf0 | (cp >> 18)); bytes.push(0x80 | ((cp >> 12) & 0x3f)); bytes.push(0x80 | ((cp >> 6) & 0x3f)); bytes.push(0x80 | (cp & 0x3f));
+          i++;
+        } else { bytes.push(0xe0 | (c >> 12)); bytes.push(0x80 | ((c >> 6) & 0x3f)); bytes.push(0x80 | (c & 0x3f)); }
+      } else { bytes.push(0xe0 | (c >> 12)); bytes.push(0x80 | ((c >> 6) & 0x3f)); bytes.push(0x80 | (c & 0x3f)); }
+    }
+    return bytes;
+  }
+  function transferBytesToUtf8(bytes) {
+    var out = "";
+    for (var i = 0; i < bytes.length; i++) {
+      var b = bytes[i];
+      if (b < 0x80) { out += String.fromCharCode(b); }
+      else if ((b & 0xe0) === 0xc0 && i + 1 < bytes.length) { out += String.fromCharCode(((b & 0x1f) << 6) | (bytes[i + 1] & 0x3f)); i++; }
+      else if ((b & 0xf0) === 0xe0 && i + 2 < bytes.length) { out += String.fromCharCode(((b & 0x0f) << 12) | ((bytes[i + 1] & 0x3f) << 6) | (bytes[i + 2] & 0x3f)); i += 2; }
+      else if ((b & 0xf8) === 0xf0 && i + 3 < bytes.length) {
+        var cp = ((b & 0x07) << 18) | ((bytes[i + 1] & 0x3f) << 12) | ((bytes[i + 2] & 0x3f) << 6) | (bytes[i + 3] & 0x3f);
+        cp -= 0x10000;
+        out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+        i += 3;
+      } else { return null; } // 不正なUTF-8
+    }
+    return out;
+  }
+  function transferB64Encode(str) {
+    var bytes = transferUtf8Bytes(str);
+    var out = "";
+    for (var i = 0; i < bytes.length; i += 3) {
+      var b0 = bytes[i], b1 = i + 1 < bytes.length ? bytes[i + 1] : 0, b2 = i + 2 < bytes.length ? bytes[i + 2] : 0;
+      out += TRANSFER_B64[b0 >> 2];
+      out += TRANSFER_B64[((b0 & 0x03) << 4) | (b1 >> 4)];
+      if (i + 1 < bytes.length) out += TRANSFER_B64[((b1 & 0x0f) << 2) | (b2 >> 6)];
+      if (i + 2 < bytes.length) out += TRANSFER_B64[b2 & 0x3f];
+    }
+    return out; // パディングなし (base64url)
+  }
+  function transferB64Decode(str) {
+    var bytes = [];
+    var acc = 0, bits = 0;
+    for (var i = 0; i < str.length; i++) {
+      var v = TRANSFER_B64.indexOf(str[i]);
+      if (v < 0) return null; // 許されない文字
+      acc = (acc << 6) | v;
+      bits += 6;
+      if (bits >= 8) { bits -= 8; bytes.push((acc >> bits) & 0xff); }
+    }
+    if (bits >= 6) return null; // 余りビットが多すぎる = 壊れた文字列
+    return transferBytesToUtf8(bytes);
+  }
+  // コードの中身の概要 (確認画面用)。data は JSON.parse 済みのセーブ
+  function transferInfo(data, at) {
+    var profiles = [];
+    if (data && Array.isArray(data.profiles) && data.profiles.length) {
+      profiles = data.profiles.map(function (p) {
+        return { name: (p && p.player && p.player.name) ? String(p.player.name) : DEFAULT_NAME, createdAt: (p && p.createdAt) || null };
+      });
+    } else {
+      profiles = [{ name: (data && data.player && data.player.name) ? String(data.player.name) : DEFAULT_NAME, createdAt: (data && data.createdAt) || null }];
+    }
+    return { profiles: profiles, exportedAt: at || null, premium: !!(data && data.premium) };
+  }
+  // コードを出す。セーブが無ければ null。生JSONが壊れていれば null (壊れたコードを作らない)
+  function makeTransferCode(storage) {
+    var raw = null;
+    try { raw = storage.getItem(SAVE_KEY); } catch (e) { raw = null; }
+    if (!raw) return null;
+    try { var chk = JSON.parse(raw); if (!chk || typeof chk !== "object" || Array.isArray(chk)) return null; } catch (e) { return null; }
+    var payload = { v: 1, at: new Date().toISOString(), sha: transferHash(raw), data: raw };
+    return "MOJI1." + transferB64Encode(JSON.stringify(payload));
+  }
+  // コードを読む (検証のみ。storage には触らない)。成功時は { ok:true, info, data }、失敗時は { ok:false, error }
+  function parseTransferCode(code) {
+    if (typeof code !== "string") return { ok: false, error: "コードが文字ではありません" };
+    var c = code.replace(/\s+/g, "");
+    if (!c) return { ok: false, error: "コードが空です" };
+    if (c.slice(0, 6) !== "MOJI1.") return { ok: false, error: "このコードは「もじのくに」の引き継ぎコードではありません" };
+    var payloadStr = transferB64Decode(c.slice(6));
+    if (payloadStr === null) return { ok: false, error: "コードが壊れています（読み取れませんでした）" };
+    var payload;
+    try { payload = JSON.parse(payloadStr); } catch (e) { return { ok: false, error: "コードが壊れています（中身が読めません）" }; }
+    if (!payload || payload.v !== 1 || typeof payload.data !== "string" || typeof payload.sha !== "string") return { ok: false, error: "コードの形式がちがいます" };
+    if (transferHash(payload.data) !== payload.sha) return { ok: false, error: "コードが壊れています（途中で変わってしまった可能性があります）" };
+    var data;
+    try { data = JSON.parse(payload.data); } catch (e) { return { ok: false, error: "コードの中のセーブが壊れています" }; }
+    if (!data || typeof data !== "object" || Array.isArray(data)) return { ok: false, error: "コードの中のセーブの形がちがいます" };
+    return { ok: true, info: transferInfo(data, payload.at), data: payload.data };
+  }
+  // コードを入れる。検証に通ってから書き込む。失敗時は storage に一切触らない
+  function applyTransferCode(storage, code) {
+    var r = parseTransferCode(code);
+    if (!r.ok) return r;
+    // 書き込む前に、別ストレージで loadSave が通ることを確認する (旧形式はここで移行可否が分かる)
+    var probe = {};
+    var fake = { getItem: function (k) { return k === SAVE_KEY ? r.data : null; }, setItem: function (k, v) { probe[k] = v; }, removeItem: function (k) { delete probe[k]; } };
+    try {
+      var check = loadSave(fake);
+      if (!check || !check.player || typeof check.player !== "object") throw new Error("load failed");
+    } catch (e) {
+      return { ok: false, error: "コードは読めましたが、セーブとして読み込めませんでした（今のセーブは変えていません）" };
+    }
+    storage.setItem(SAVE_KEY, r.data);
+    return { ok: true, info: r.info };
   }
 
   /* ---------- プレイヤー名 ---------- */
@@ -2117,6 +2252,7 @@
     typeOf: typeOf, radicalName: radicalName, monsterLook: monsterLook, monsterRank: monsterRank,
     SHINY_RATE: SHINY_RATE, rollShinyEncounter: rollShinyEncounter, hasShiny: hasShiny, recordShinyDefeat: recordShinyDefeat,
     defaultSave: defaultSave, loadSave: loadSave, storeSave: storeSave,
+    makeTransferCode: makeTransferCode, parseTransferCode: parseTransferCode, applyTransferCode: applyTransferCode,
     DEFAULT_NAME: DEFAULT_NAME, NAME_MAX: NAME_MAX,
     playerName: playerName, setPlayerName: setPlayerName,
     xpOf: xpOf, levelThreshold: levelThreshold, levelInfo: levelInfo,

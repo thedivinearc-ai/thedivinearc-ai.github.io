@@ -1393,6 +1393,22 @@
       footerHTML();
   }
 
+  /* はじめの一歩 (3.660, P1-1): 名前を入れて冒険モードを選んだ直後、初めての人だけに
+     3枚の短い案内を出す。save.introSeen に見たことを記録し、2回目以降は出さない。
+     お受験モードから始めた場合は出さない (シリアス入口が別フロー)。 */
+  function viewIntro() {
+    app.innerHTML = '<header class="hero" data-band="' + currentBand() + '"><h1>もじのくに</h1>' +
+      '<p class="subtitle">漢検アプリ</p></header>' +
+      '<h1 class="ptitle">' + esc(Core.playerName(save)) + '、はじめの 一歩</h1>' +
+      '<section class="panel"><h2>① 今日のクエストを 1回 やってみよう</h2>' +
+      '<p>ホームの「今日のクエスト」から、1回だけ やってみよう。10問だよ。</p></section>' +
+      '<section class="panel"><h2>② 正解すると 石が もらえるよ</h2>' +
+      '<p>正解すると 💎石が もらえるよ。石が 100個 たまると、ガチャが 引けるよ。</p></section>' +
+      '<section class="panel"><h2>③ 分からなくなったら「あそびかた」を見てね</h2>' +
+      '<p>ホームの「❓ あそびかた」に、モンスターや 石の ことが 書いてあるよ。</p></section>' +
+      '<button class="bigbtn" data-intro-done="1">わかった！</button>' + footerHTML();
+  }
+
   /* 入口画面下部の保護者向け説明ブロック。子供向けのひらがな文面とは字面を分け、
      大人向けの通常の日本語 (漢字・敬体) で書く (マスター指示「課金するなら保護者を口説かないと」)。
      お受験モードの説明を含むため、シリアスOFFのときはブロック自体を出さない。
@@ -1401,7 +1417,7 @@
     if (!adminOn("serious")) return "";
     return '<section class="panel parentinfo"><h2>利用者様・保護者様へ</h2>' +
       '<p>冒険モードは、漢字をモンスターに見立て、クエストを進めながら楽しく学ぶゲーム形式です。まずは楽しく、毎日続けたいお子さまはこちらをご利用ください。</p>' +
-      '<p>お受験モードは、本番に近い形式の模擬試験で学ぶモードです。分野ごとの弱点や、合格目安までの距離が分かります。本番対策として真剣に取り組みたい方はこちらをご利用ください。</p>' +
+      '<p>本番の練習（模試）は、本番に近い形式の模擬試験で学ぶモードです。分野ごとの弱点や、合格目安までの距離が分かります。本番対策として真剣に取り組みたい方はこちらをご利用ください。</p>' +
       '<p>どちらのモードも出題範囲は同じで、漢字検定の各級の配当漢字にもとづいています（現在ご利用いただけるのは' + IMPLEMENTED_GRADES.slice().sort(function (a, b) { return b - a; }).map(function (g) { return GRADE_LABELS[g]; }).join("・") + 'です。他の級も順次追加します）。</p>' +
       '<p>進み具合（学習データ）は両モードで共通です。気分や目的に合わせて行き来できます。</p></section>';
   }
@@ -1416,10 +1432,10 @@
       '<button class="bigbtn" data-namestart="1">冒険モードではじめる</button></section>';
     if (adminOn("serious")) {
       html += '<section class="panel modeentry exam"><p class="modecatch">真剣に遊ぶ</p>' +
-        '<h2 class="modename">📝 お受験モード</h2><p class="modesub">（模擬試験で学ぶ）</p>' +
+        '<h2 class="modename">📝 本番の練習（模試）</h2><p class="modesub">（模擬試験で学ぶ）</p>' +
         '<p>紙のノートみたいな画面で、本番そっくりにテストする場所。モンスターは出ない、集中する場所だよ。</p>' +
         '<p class="note">おうちの人へ：本番形式の模試（模擬・お試し・ガチ）と学習の記録は、こちらのモードで見られます。</p>' +
-        '<button class="bigbtn exambtn" data-nameexam="1">お受験モードではじめる</button></section>';
+        '<button class="bigbtn exambtn" data-nameexam="1">本番の練習（模試）ではじめる</button></section>';
     }
     return html;
   }
@@ -1434,7 +1450,7 @@
   }
 
   /* ================= トップ画面: シェア / いいね / 更新内容 / フッター ================= */
-  var SITE_URL = "https://mojinokuni.web.app";
+  var SITE_URL = "https://thedivinearc-ai.github.io/"; // シェア・X投稿・URLコピー・Web Share API の共通住所 (3.660: 旧Firebase住所から現行の GitHub Pages へ)
   var SHARE_TEXT = "漢検アプリ『もじのくに』モンスターを倒して漢字を覚えるクエスト";
   var LIKE_KEY = "mojinokuni-like"; // いいね状態の保存キー (端末内のみ。第1段階方式: 全体カウントは表示しない)
   var shareFallbackOpen = false; // Web Share API が使えない環境向けの代替表示 (URLコピー + X投稿リンク)
@@ -1630,27 +1646,33 @@
       '<div class="note">つぎのレベルまで あと ' + lv.toNext + ' 経験値</div>' +
       '<div>📖 図鑑 <b>' + sum.defeated + ' / ' + sum.total + '</b> 体（制覇 ' + sum.conquered + '）</div>' +
       '<div>🔥 <b>' + save.streak.count + '</b> 日連続！ 🎫 お休み券 ' + save.streak.tickets + ' 枚</div>' +
-      walletHTML() + '</section>' +
+      walletHTML() + '<div class="note">💎石→ガチャ　🪙お金＋🧩素材→鍛冶屋</div></section>' +
       // 今日のクエストはホームの主行動 (3.523): ステータスのすぐ下に置き、スクロールなしで届くようにする
       '<section class="panel"><h2>今日のクエスト</h2>' + tq +
       '<p class="note">1件クリアで今日の学習成立（ストリーク）。全部やると30問！</p>' +
       goalLineHTML() + '</section>' +
+      // ガチャの入口 (3.660, P1-4): 石が100個に届く前からガチャの存在が分かるように
+      '<section class="panel gachaline"><p>💎石が100個たまったら、ガチャが引けるよ（いま' + save.wallet.stones + '個）</p>' +
+      '<button class="bigbtn" data-goto="gacha">ガチャを引く</button></section>' +
       '<section class="panel versionrow"><div>📱 アプリのバージョン <b>' + esc(Core.APP_VERSION) + '</b></div>' +
       '<button class="rankbtn" data-reload="1">🔄 最新版に更新（キャッシュを上書き）</button>' +
       '<p class="note">画面が 古いままのときに 押してね。最新のアプリを 取り直して 開き直すよ。</p></section>' +
       '<section class="panel"><h2>❓ あそびかた</h2><p>モンスターの見た目の意味や、装備・石・なかまのことを まとめたよ。</p>' +
       '<button class="bigbtn" data-howto="1">あそびかたを 見る</button></section>' +
+      // おうちの人モードへの小さな入口 (3.660, P2-5): ホームからも入れるように
+      '<section class="panel parentlink"><button class="rankbtn" data-parentgate="1">🏠 おうちの人モード（学習の記録・プレミアム・セーブの引き継ぎ）</button></section>' +
       partyPanelHTML() +
       profilePanelHTML() +
       gradeSelectorHTML() +
       simpleEntryHTML() +
-      sharePanelHTML() +
-      updatesPanelHTML() +
       examPanelHTML() +
       seriousPanelHTML() +
       partyQuizPanelHTML() +
-      '<section class="panel story"><h2>' + esc(myName) + ' のものがたり</h2><p>' + esc(storyIntro()) + '</p></section>' +
       '<section class="panel topback"><button class="rankbtn" data-gotop="1">🏠 トップへ もどる（モードを えらび直す）</button></section>' +
+      // シェア・更新内容・ものがたりはホームの一番下にまとめる (3.660, P3-1)
+      sharePanelHTML() +
+      updatesPanelHTML() +
+      '<section class="panel story"><h2>' + esc(myName) + ' のものがたり</h2><p>' + esc(storyIntro()) + '</p></section>' +
       footerHTML() +
       nav("home") +
       (loginGot ? '<div class="modal"><div class="modalbox"><h2>' + (save.history.length === 0 ? 'ようこそ、' : 'おかえり、') + esc(myName) + '！</h2><p>ログインボーナス：💎 石を ' + loginGot + ' 個もらった！</p><button class="bigbtn" data-close="1">やった！</button></div></div>' : "");
@@ -1855,6 +1877,11 @@
     if (equipped) html += ' <button class="rankbtn" data-forge-unequip="' + esc(item.slot) + '">外す</button>';
     return html + '</section>';
   }
+  /* あそびかたへの小さな入口 (3.660, P1-2): 困ったその場から飛べるよう、クエスト・
+     鍛冶屋・ガチャの各画面の上の方にも置く。ホームのパネルはそのまま残す */
+  function howtoLinkHTML() {
+    return '<p class="howtolink"><button class="rankbtn" data-howto="1">❓ あそびかたを見る</button></p>';
+  }
   /* ================= あそびかた (3.650 新設) =================
      実プレイヤーの声「武器防具や石の使い方が分からない/説明がない」への回答。
      子供向けに、項目ごとに短い文+アイコンでまとめる */
@@ -1880,6 +1907,7 @@
       '<section class="panel"><h2>🎰 ガチャと 🔨 鍛冶屋のちがい</h2>' +
       '<p>・ガチャ：💎石で引く。サポートキャラが 出るよ（何が出るかは 運しだい）。</p>' +
       '<p>・鍛冶屋：🧩素材と🪙お金で、欲しい装備を <b>確実に</b> 作れるよ（運じゃない）。</p></section>' +
+      chocoTipsListHTML() +
       '<button class="bigbtn" data-goback="1">ホームへ もどる</button>' + nav("home");
     bindNav();
   }
@@ -1891,7 +1919,7 @@
     var forgeTip = null;
     if (!tipSeen("forge-first")) {
       markTip("forge-first");
-      forgeTip = { id: "forge-first", text: "ここは鍛冶屋だよ！モンスターを 倒すと もらえる「素材」と お金で、武器や 防具が 作れるよ。作りたい装備の 材料を 集めてね" };
+      forgeTip = { id: "forge-first", text: FORGE_FIRST_TEXT };
       persist();
     } else {
       forgeTip = pickEquipTip();
@@ -1901,7 +1929,7 @@
       .map(function (t) { return '<span class="duechip small">🧩 ' + esc(t) + '素材 ×' + save.wallet.materials[t] + '</span>'; }).join("");
     var weapons = Core.EQUIPMENT.filter(function (i) { return i.slot === "weapon"; }).map(forgeCardHTML).join("");
     var armors = Core.EQUIPMENT.filter(function (i) { return i.slot === "armor"; }).map(forgeCardHTML).join("");
-    app.innerHTML = '<h1 class="ptitle">🔨 鍛冶屋</h1>' +
+    app.innerHTML = '<h1 class="ptitle">🔨 鍛冶屋</h1>' + howtoLinkHTML() +
       chocoTipHTML(forgeTip) +
       '<section class="panel"><h2>いまの装備</h2>' +
       '<p>' + equipLineInner(eq) + '</p>' +
@@ -1914,6 +1942,11 @@
       nav("forge");
   }
 
+  /* ★1〜★3の違い (3.660, P2-2): 実装は buildFieldQuest で、★が変えるのは難易度の
+     配分だけ (★1=易・中 / ★2=中・易・難 / ★3=難・中)。問題数はどれも10問 */
+  function starNoteHTML() {
+    return '<p class="note">★1は やさしい もんだいが 多いよ。★2は ふつう、★3は いちばん むずかしいよ。どれも 10問だよ</p>';
+  }
   function viewQuests() {
     lastMainView = "quests";
     var diffBtns = Core.QUEST_DIFFICULTIES.map(function (d) {
@@ -1931,7 +1964,8 @@
       '<button class="bigbtn" data-endless="1">エンドレスに ちょうせん</button>' +
       '<h3>💀 一問入魂ハードコア</h3><p>正解で 1歩すすむ。' + Core.HARDCORE_GOAL + '歩で ゴール！まちがえたら 終わり（かんたんは 1回だけ ゆるされるよ）。むずかしいで ゴールすると 最高レアの ごほうび！</p>' +
       '<div>' + hcBtns + '</div>' +
-      '<button class="bigbtn" data-hcstart="1">ハードコアに ちょうせん</button></section>';
+      '<button class="bigbtn" data-hcstart="1">ハードコアに ちょうせん</button>' +
+      '<p class="note">まちがえても、図鑑や 石は へらないよ。何回でも ちょうせん できるよ。</p></section>';
     // 下の級ラッシュ (3.610/3.611): 入口は設定画面 (級と進み方を選ぶ) へつなぐ
     var rushPanel = "";
     if (adminOn("rush")) {
@@ -1972,7 +2006,7 @@
         (f === "書き取り" ? '<p class="warn">書き取りは本番でいちばん大きい40点！</p>' : '') +
         '<p class="intro">' + esc(ch ? ch.intro : "") + '</p><div class="ranks">' + ranks + '</div>' + bossHTML + '</section>';
     }).join("");
-    app.innerHTML = '<h1 class="ptitle">クエストをえらぶ</h1>' + gradeSelectorHTML() + diffPanel + examPanelHTML() + challengePanel + rushPanel + cards + nav("quests");
+    app.innerHTML = '<h1 class="ptitle">クエストをえらぶ</h1>' + howtoLinkHTML() + gradeSelectorHTML() + diffPanel + examPanelHTML() + challengePanel + rushPanel + starNoteHTML() + cards + nav("quests");
   }
 
   function viewZukan(filter) {
@@ -1994,7 +2028,8 @@
         '<span class="monk">' + (st === "unseen" ? "？" : esc(e.k)) + '</span><span class="monst">' + label + shinyMark + '</span></button>';
     }).join("");
     app.innerHTML = '<h1 class="ptitle">モンスター図鑑</h1>' +
-      '<section class="panel">倒した <b>' + sum.defeated + '</b> / ' + sum.total + ' 体 ・ 制覇 <b>' + sum.conquered + '</b> 体 ・ 達成率 ' + Math.floor(sum.defeated / sum.total * 100) + '%</section>' +
+      '<section class="panel">倒した <b>' + sum.defeated + '</b> / ' + sum.total + ' 体 ・ 制覇 <b>' + sum.conquered + '</b> 体 ・ 達成率 ' + Math.floor(sum.defeated / sum.total * 100) + '%' +
+      '<p class="note">制覇＝日にちを あけて もう一度 正解できた 漢字</p></section>' +
       '<section class="panel filters">' +
       '<label>学年 <select id="f-grade">' + [0, 1, 2, 3, 4, 5, 6].slice(0, maxSchoolGrade() + 1).map(function (g) { return '<option value="' + g + '"' + (filter.grade === g ? " selected" : "") + '>' + (g === 0 ? "全部" : g + "年") + '</option>'; }).join("") + '</select></label>' +
       '<label>状態 <select id="f-status">' + [["all", "全部"], ["unseen", "未遭遇"], ["seen", "遭遇済み"], ["defeated", "倒した"], ["conquered", "制覇"]].map(function (o) { return '<option value="' + o[0] + '"' + (filter.status === o[0] ? " selected" : "") + '>' + o[1] + '</option>'; }).join("") + '</select></label>' +
@@ -2085,7 +2120,7 @@
       '<section class="panel"><h2>再登場モンスター（' + due.length + '体）</h2>' + dueHTML +
       (due.length ? '<button class="bigbtn" data-review="1">ふくしゅうクエストへ（10問）</button>' : '') + '</section>' +
       '<section class="panel paper-panel"><h2>紙に書くリスト（' + paper.length + '字）</h2>' + paperHTML + '</section>' +
-      '<section class="panel"><h2>これからの再登場</h2>' + (upcoming.length ? upcoming.slice(0, 30).map(function (u) { return '<span class="duechip small">' + esc(u.kanji) + '（' + u.due + '）</span>'; }).join("") : '<p>' + (hasTargets ? '予定はないよ。' : '予定は まだないよ。') + '</p>') + '</section>' + nav("review");
+      '<section class="panel"><h2>これからの再登場</h2><p class="note">日にちを あけて もう一度 出てくる 漢字だよ。思い出せたら 制覇に 近づくよ</p>' + (upcoming.length ? upcoming.slice(0, 30).map(function (u) { return '<span class="duechip small">' + esc(u.kanji) + '（' + u.due + '）</span>'; }).join("") : '<p>' + (hasTargets ? '予定はないよ。' : '予定は まだないよ。') + '</p>') + '</section>' + nav("review");
   }
 
   /* ================= プロトタイプ3: ガチャ画面 ================= */
@@ -2095,7 +2130,7 @@
     var gachaTip = null;
     if (!tipSeen("gacha-first")) {
       markTip("gacha-first");
-      gachaTip = { id: "gacha-first", text: "ここはガチャだよ！💎 石 " + Gacha.GACHA_COST + "個で、なかまが 1人 仲間入りするよ。なかまを 編成すると、クエストで 石や お金の ボーナスを くれるよ" };
+      gachaTip = { id: "gacha-first", text: gachaFirstTipText() };
       persist();
     }
     var canDraw = stones >= Gacha.GACHA_COST;
@@ -2115,7 +2150,7 @@
     } else if (gachaResult && !gachaResult.ok) {
       result = '<section class="panel"><p>石が あと ' + gachaResult.need + ' 個 たりないよ。クエストで集めよう！</p></section>';
     }
-    app.innerHTML = '<h1 class="ptitle">ガチャ</h1>' +
+    app.innerHTML = '<h1 class="ptitle">ガチャ</h1>' + howtoLinkHTML() +
       chocoTipHTML(gachaTip) +
       walletHTML() +
       '<section class="panel"><h2>サポートガチャ</h2>' +
@@ -2166,6 +2201,9 @@
   function viewSettings() {
     var unv = KANJI_DATA.filter(function (e) { return !e.v; }).length;
     app.innerHTML = '<h1 class="ptitle">設定</h1>' +
+      // おうちの人モードの入口は設定の上の方にも出す (3.660, P2-5)
+      '<section class="panel"><h2>🏠 おうちの人モード（学習の記録・プレミアム・セーブの引き継ぎ）</h2><p>学習の記録・プレイヤーの管理・プレミアムの案内・セーブの引き継ぎは「おうちの人モード」で見られます。</p>' +
+      '<button class="rankbtn" data-parentgate="1">おうちの人モードを開く</button></section>' +
       '<section class="panel"><h2>ぼうけんしゃの名前</h2>' +
       '<input type="text" id="player-name-setting" maxlength="' + Core.NAME_MAX + '" value="' + esc(Core.playerName(save)) + '" autocomplete="off"> <button class="rankbtn" id="name-save">変更する</button>' +
       '<p class="note">名前はホーム画面や物語の呼びかけに使われます（この端末の中だけに保存）。</p></section>' +
@@ -2189,12 +2227,9 @@
         var cur = (userSettings().themeBand || "auto") === pair[0];
         return '<button class="rankbtn" data-bandset="' + pair[0] + '">' + pair[1] + (cur ? " ✓" : "") + '</button> ';
       }).join("") + '</p></section>' +
+      // データの初期化ボタンは日常の設定画面から外し、おうちの人モードの中に移した (3.660, P3-2)
       '<section class="panel"><h2>データ</h2><p>セーブはこの端末の中だけに保存されます（アカウント不要・外部送信なし）。</p>' +
-      '<p><button class="dangerbtn" id="reset-profile">このプレイヤーのデータだけ初期化する</button></p>' +
-      '<p class="note">今あそんでいるプレイヤー（' + esc(Core.playerName(save)) + '）の進み具合だけを消します。他のプレイヤーのデータは消えません。</p>' +
-      '<p><button class="dangerbtn" id="reset-data">端末のデータを全部初期化する</button></p></section>' +
-      '<section class="panel"><h2>おうちの人へ</h2><p>学習の記録・プレイヤーの管理・プレミアムの案内は「おうちの人モード」で見られます（入るときに簡単な計算の確認があります）。</p>' +
-      '<button class="rankbtn" data-parentgate="1">おうちの人モードを開く</button></section>' +
+      '<p class="note">データの初期化（このプレイヤーだけ／端末ぜんぶ）は、おうちの人モードの中にあります。</p></section>' +
       '<section class="panel note"><h2>このアプリについて</h2>' +
       '<p>「漢検」は公益財団法人 日本漢字能力検定協会の登録商標です。本アプリは非公式の学習用アプリで、協会とは関係ありません。問題文はすべてオリジナルです。</p>' +
       '<p>図鑑データ：学年別漢字配当表（1〜6年・1,026字）をもとに作成。' + (unv > 0 ? '読み・部首のうち ' + unv + ' 件は未確認フラグ付きで収録しています（図鑑の詳細画面で表示）。' : '読み・部首は全件、辞書・配当表で確認済みです。') + '</p></section>' + nav("settings");
@@ -2216,22 +2251,6 @@
     });
     document.getElementById("set-furigana").addEventListener("change", function (ev) {
       save.settings.furigana = ev.target.checked; persist();
-    });
-    document.getElementById("reset-profile").addEventListener("click", function () {
-      var nm = Core.playerName(save);
-      if (!confirm(nm + " さんのデータを初期化しますか？ このプレイヤーの進み具合がすべて消えます。（他のプレイヤーは消えません）")) return;
-      if (!confirm("本当に消しますか？ 元には戻せません。")) return;
-      var fresh = Core.defaultSave();
-      fresh.profileMeta = save.profileMeta; // コンテナ情報 (他のプレイヤー・アクティブ位置) は引き継ぐ
-      fresh.premium = save.premium;
-      save = fresh;
-      persist(); ensureTodayQuests(); applyThemeBand(); viewName(0);
-    });
-    document.getElementById("reset-data").addEventListener("click", function () {
-      if (confirm("本当にデータを初期化しますか？ 進捗がすべて消えます。")) {
-        storage.removeItem(Core.SAVE_KEY);
-        save = Core.defaultSave(); persist(); ensureTodayQuests(); applyThemeBand(); viewName(0);
-      }
     });
   }
 
@@ -2276,7 +2295,7 @@
     var isAdmin = gateKind === "admin";
     app.innerHTML = '<h1 class="ptitle">' + (isAdmin ? "⚙ 管理者設定" : "🏠 おうちの人モード") + '</h1>' +
       '<section class="panel"><h2>大人の方への かくにんです</h2>' +
-      '<p>子供が誤って入らないための、簡単な計算です。答えを入力してください。</p>' +
+      '<p>子どもが 入らないように、かんたんな 計算を してもらうよ。こたえを 入れてね。</p>' +
       '<p class="gateq">' + esc(gateChallenge.text) + ' ＝ ？</p>' +
       '<input type="number" id="gate-answer" inputmode="numeric" autocomplete="off"> <button class="rankbtn" id="gate-submit">すすむ</button>' +
       (gateError ? '<p class="warn">' + esc(gateError) + '</p>' : '') +
@@ -2400,7 +2419,7 @@
     var premHTML = '<section class="panel"><h2>💎 プレミアム（買い切りDLC）</h2>' +
       (prem
         ? '<p>✅ プレミアムは解放済みです。対象機能はすべてお使いいただけます。</p>'
-        : '<p>こどもモード（ゲーム側）は無料です。本番そっくりの試験形式「シリアスモード」は、買い切りDLCとして販売予定です。</p>' +
+        : '<p>こどもモード（ゲーム側）は無料です。本番そっくりの試験形式「本番の練習（短いテスト）」は、買い切りDLCとして販売予定です。</p>' +
           '<p class="note">販売開始までは、すべての機能を無料でお使いいただけます（プレミアムゲートは管理者設定で有効化できます）。購入の受付が始まったら、ここから手続きできるようになります。</p>' +
           '<button class="rankbtn" disabled>購入手続き（販売開始後にここから）</button>') +
       '</section>';
@@ -2428,21 +2447,111 @@
         '<p>' + esc(offer.gradeName) + 'の級別パス（本番フル模試の受け放題・分野別分析・弱点復習・模試履歴・印刷し放題・保護者レポート・広告非表示／購入から1年間）は、通常 ' + offer.price + '円のところ、<b>次級応援の20%オフで ' + offer.offPrice + '円</b> でご案内します。</p>' +
         '<p class="note">販売の受付が始まったら、この画面から手続きできるようになります（現在は案内表示のみです）。</p></section>'
       : "";
+    // セーブ引き継ぎコード (3.660): 別の端末・ブラウザへセーブをまるごと移す。親モード限定
+    var transferHTML = '<section class="panel"><h2>💾 セーブの引き継ぎ</h2>' +
+      '<p>別の端末（べつのブラウザ）へ、進み具合をまるごと移すためのコードです。コードを出す／入れる、どちらもここでできます。</p>' +
+      '<h3>コードを出す</h3>' +
+      '<p><button class="rankbtn" id="transfer-export">セーブのコードを出す</button></p>' +
+      '<div id="transfer-out" style="display:none"><textarea id="transfer-code-out" readonly rows="4" style="width:100%"></textarea>' +
+      '<p><button class="rankbtn" id="transfer-copy">コードをコピーする</button> <span id="transfer-copy-msg"></span></p>' +
+      '<p class="warn">⚠️ このコードには、進み具合と名前が ぜんぶ 入っています。ほかの人に見せたり、インターネットに貼ったりしないでください。</p></div>' +
+      '<h3>コードを入れる（別の端末のセーブを戻す）</h3>' +
+      '<p><textarea id="transfer-code-in" rows="4" style="width:100%" placeholder="ここにコードを貼り付けてください"></textarea></p>' +
+      '<p><button class="rankbtn" id="transfer-check">コードを確認する</button></p>' +
+      '<div id="transfer-preview"></div>' +
+      '<p class="note">コードを入れると、今この端末にあるセーブは上書きされて消えます。コードが壊れている場合は、今のセーブはそのまま残ります。</p></section>';
     app.innerHTML = '<h1 class="ptitle">🏠 おうちの人モード</h1>' +
       '<section class="panel"><h2>📊 学習サマリー（' + esc(Core.playerName(save)) + '）</h2>' +
       '<div>Lv.' + lv.level + '（経験値 ' + lv.xp + '）／ 図鑑 ' + sum.defeated + ' / ' + sum.total + ' 体（制覇 ' + sum.conquered + '）／ ' + save.streak.count + '日連続</div>' +
       '<h3>分野別の正解率</h3>' + accHTML + '</section>' +
-      examHTML + reportHTML + examDateHTML + offerHTML + profHTML + premHTML +
+      examHTML + reportHTML + examDateHTML + offerHTML + profHTML + premHTML + transferHTML +
       '<section class="panel"><h2>🖨 復習プリント</h2><p>最近まちがえた漢字・苦手な漢字を集めた、A4判の復習プリントを作れます。問題のページと答えのページに分かれて印刷されます。</p>' +
       (Core.weakKanjiForPrint(save, today, 10).length
         ? '<button class="rankbtn" data-printsheet="1">復習プリントを作る（苦手な漢字 ' + Core.weakKanjiForPrint(save, today, 10).length + '件）</button>'
         : '<p class="note">まだ間違えた記録がありません。クエストで遊ぶと、苦手な漢字がここに集まります。</p>') + '</section>' +
+      // データの初期化 (3.660, P3-2): 日常の設定画面から移した。誤タップ防止のため親モード限定
+      '<section class="panel"><h2>🗑 データの初期化</h2><p>間違えて押さないよう、初期化のボタンはおうちの人モードの中だけに置いてあります。</p>' +
+      '<p><button class="dangerbtn" id="reset-profile">このプレイヤーのデータだけ初期化する</button></p>' +
+      '<p class="note">今あそんでいるプレイヤー（' + esc(Core.playerName(save)) + '）の進み具合だけを消します。他のプレイヤーのデータは消えません。</p>' +
+      '<p><button class="dangerbtn" id="reset-data">端末のデータを全部初期化する</button></p></section>' +
       '<button class="bigbtn" data-parentexit="1">こどもモードに もどる</button>' + footerHTML();
     var pes = document.getElementById("parent-exam-save");
     if (pes) pes.addEventListener("click", function () {
       var inp = document.getElementById("parent-exam-date");
       var v = inp && typeof inp.value === "string" ? inp.value : "";
       if (v) { save.examDate = v; persist(); alert("受検予定日を保存しました"); viewParent(); }
+    });
+    // セーブ引き継ぎコード (3.660) の操作
+    var tex = document.getElementById("transfer-export");
+    if (tex) tex.addEventListener("click", function () {
+      var code = Core.makeTransferCode(storage);
+      var out = document.getElementById("transfer-out");
+      var ta = document.getElementById("transfer-code-out");
+      if (!code) { alert("まだセーブがありません。少し遊んでから、もう一度お試しください。"); return; }
+      if (ta) ta.value = code;
+      if (out) out.style.display = "block";
+      var msg = document.getElementById("transfer-copy-msg");
+      if (msg) msg.textContent = "";
+    });
+    var tcp = document.getElementById("transfer-copy");
+    if (tcp) tcp.addEventListener("click", function () {
+      var ta = document.getElementById("transfer-code-out");
+      var msg = document.getElementById("transfer-copy-msg");
+      if (!ta || !ta.value) return;
+      ta.select();
+      var done = false;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(ta.value).then(function () { if (msg) msg.textContent = "コピーしました"; }, function () { if (msg) msg.textContent = "コピーできませんでした（長押しで選んでコピーしてください）"; });
+        done = true;
+      }
+      if (!done) {
+        try { document.execCommand("copy"); if (msg) msg.textContent = "コピーしました"; }
+        catch (e) { if (msg) msg.textContent = "コピーできませんでした（長押しで選んでコピーしてください）"; }
+      }
+    });
+    var tch = document.getElementById("transfer-check");
+    if (tch) tch.addEventListener("click", function () {
+      var inp = document.getElementById("transfer-code-in");
+      var prev = document.getElementById("transfer-preview");
+      if (!inp || !prev) return;
+      var r = Core.parseTransferCode(inp.value || "");
+      if (!r.ok) {
+        prev.innerHTML = '<p class="warn">⚠️ ' + esc(r.error) + '（今のセーブはそのまま残っています）</p>';
+        return;
+      }
+      var names = r.info.profiles.map(function (p) { return esc(p.name); }).join("、");
+      var at = r.info.exportedAt ? esc(r.info.exportedAt.slice(0, 10)) : "不明";
+      prev.innerHTML = '<p>このコードの中身：</p>' +
+        '<p>プレイヤー：<b>' + names + '</b>（' + r.info.profiles.length + '人）／ コードを出した日：<b>' + at + '</b>' + (r.info.premium ? '／ プレミアム：あり' : '') + '</p>' +
+        '<p class="warn">⚠️ 「上書きして戻す」を押すと、今この端末にあるセーブは消えて、このコードの内容に置き換わります。元には戻せません。</p>' +
+        '<p><button class="dangerbtn" id="transfer-apply">上書きして戻す</button></p>';
+      var tap = document.getElementById("transfer-apply");
+      if (tap) tap.addEventListener("click", function () {
+        var a = Core.applyTransferCode(storage, inp.value || "");
+        if (!a.ok) { alert("戻せませんでした：" + a.error + "（今のセーブはそのまま残っています）"); return; }
+        save = Core.loadSave(storage); // 入れ替えたセーブを読み直す
+        alert("セーブを戻しました（" + a.info.profiles.map(function (p) { return p.name; }).join("、") + "）。ホームに戻ります。");
+        viewParent();
+      });
+    });
+    // データの初期化 (3.660, P3-2): 設定画面から移した。確認2段のまま
+    var rp = document.getElementById("reset-profile");
+    if (rp) rp.addEventListener("click", function () {
+      var nm = Core.playerName(save);
+      if (!confirm(nm + " さんのデータを初期化しますか？ このプレイヤーの進み具合がすべて消えます。（他のプレイヤーは消えません）")) return;
+      if (!confirm("本当に消しますか？ 元には戻せません。")) return;
+      var fresh = Core.defaultSave();
+      fresh.profileMeta = save.profileMeta; // コンテナ情報 (他のプレイヤー・アクティブ位置) は引き継ぐ
+      fresh.premium = save.premium;
+      save = fresh;
+      persist(); ensureTodayQuests(); applyThemeBand(); viewName(0);
+    });
+    var rd = document.getElementById("reset-data");
+    if (rd) rd.addEventListener("click", function () {
+      if (confirm("本当にデータを初期化しますか？ 進捗がすべて消えます。")) {
+        storage.removeItem(Core.SAVE_KEY);
+        save = Core.defaultSave(); persist(); ensureTodayQuests(); applyThemeBand(); viewName(0);
+      }
     });
   }
 
@@ -2780,7 +2889,7 @@
     var g = currentKankenGrade();
     var gname = g === 5 ? "五級" : "六級";
     var st = Core.seriousState(save);
-    var html = '<section class="panel serious-entry"><h2>📓 シリアスモード（' + gname + '）</h2>';
+    var html = '<section class="panel serious-entry"><h2>📓 本番の練習（短いテスト・' + gname + '）</h2>';
     if (st.current) {
       html += '<p>テストの つづきが あるよ（' + st.current.items.length + '問中 ' + st.current.idx + '問おわり）。</p>';
     } else {
@@ -2788,7 +2897,7 @@
       var ticket = Core.seriousTicketLeft(save, g);
       if (ticket > 0) html += '<p><span class="ticketbadge">🎫 無料チケット ' + ticket + '枚あり</span> お試しフル模試が 受けられるよ。</p>';
     }
-    return html + '<button class="bigbtn" data-serious="1">シリアスモードへ</button></section>';
+    return html + '<button class="bigbtn" data-serious="1">本番の練習へ</button></section>';
   }
 
   /* シリアスモードの問題セット: 分野ごとに、作問済み→自動生成 (読み・部首・総画数) の順で集める。
@@ -2831,7 +2940,7 @@
     var g = currentKankenGrade();
     var gname = g === 5 ? "五級" : "六級";
     var st = Core.seriousState(save);
-    var html = '<div class="serious-wrap"><h1 class="ptitle">📓 シリアスモード（' + gname + '）</h1>';
+    var html = '<div class="serious-wrap"><h1 class="ptitle">📓 本番の練習（短いテスト・' + gname + '）</h1>';
     // リマインド (最大2回まで・入口でのみ出す。表示したら記録する)
     var rate = seriousRate();
     var reminders = Core.seriousReminders(save, g, rate.rate, today);
@@ -2900,7 +3009,7 @@
       app.innerHTML = head + (chk.locked
         ? premiumLockHTML("ガチ（本番フル模試）")
         : '<section class="panel serious-panel"><p>🎫 お試しチケットは 使い終わったよ。</p></section>') +
-        '<button class="bigbtn" data-serious="1">シリアスモードへ もどる</button></div>';
+        '<button class="bigbtn" data-serious="1">本番の練習へ もどる</button></div>';
       return;
     }
     var perField = (kind === "mock" ? Core.SERIOUS_MOCK_PER_FIELD[g] : Core.SERIOUS_FULL_PER_FIELD[g]) || 3;
@@ -3089,7 +3198,7 @@
         '<p class="note">※ この点数は めやすだよ。画面で答えるテストは、本番（紙に手書きするテスト）より 少し甘めに 出やすいよ。本番の前は、紙に書く練習も しておこう。</p>';
     }
     app.innerHTML = head + body +
-      '<button class="bigbtn" data-serious="1">シリアスモードへ</button> ' +
+      '<button class="bigbtn" data-serious="1">本番の練習へ</button> ' +
       '<button class="rankbtn" data-reportcard="1">おうちの人に みせる</button> ' +
       '<button class="rankbtn" data-goback="1">こどもモードへ</button></section></div>';
   }
@@ -3648,6 +3757,30 @@
     { id: "gen-streak", text: "毎日 1件クリアすると 連続記録が 伸びるよ。お休みできない日は「お休み券」が 守ってくれるよ" },
     { id: "gen-party", text: "家族と 遊びたいときは「パーティモード」だよ。1台で 交代に 答えられるよ" }
   ];
+  /* 場面ヒントの文面 (3.660, P2-6: あそびかたの一覧と共通化。文面はここが正本) */
+  var FORGE_FIRST_TEXT = "ここは鍛冶屋だよ！モンスターを 倒すと もらえる「素材」と お金で、武器や 防具が 作れるよ。作りたい装備の 材料を 集めてね";
+  var EQUIP_TIP_TEXT = "作った装備は「そうびする」を 押すと 身につけられるよ！こうげきは バトルのダメージが 増えて、まもりは エンドレスなどで ミスを防ぐ「盾」になるよ";
+  function gachaFirstTipText() { return "ここはガチャだよ！💎 石 " + Gacha.GACHA_COST + "個で、なかまが 1人 仲間入りするよ。なかまを 編成すると、クエストで 石や お金の ボーナスを くれるよ"; }
+  function gachaReadyTipText() { return "💎 石が " + Gacha.GACHA_COST + "個 たまったよ！「ガチャ」で なかまを 呼べるよ。なかまは クエストで 応援してくれるよ"; }
+  /* チョコのアドバイス全一覧 (あそびかた画面の「もう一度見る」用)。素材ヒントは装備の
+     タイプごと (素材の種類ぶん) に materialTipText で生成する */
+  function allChocoTips() {
+    var out = [
+      { id: "forge-first", text: FORGE_FIRST_TEXT },
+      { id: "gacha-first", text: gachaFirstTipText() },
+      { id: "equip", text: EQUIP_TIP_TEXT },
+      { id: "gacha-ready", text: gachaReadyTipText() }
+    ];
+    var seenTypes = {};
+    Core.EQUIPMENT.forEach(function (it) {
+      if (!seenTypes[it.type]) { seenTypes[it.type] = true; out.push({ id: "mat:" + it.type, text: materialTipText(it.type) }); }
+    });
+    return out.concat(CHOCO_GENERAL_TIPS);
+  }
+  function chocoTipsListHTML() {
+    var items = allChocoTips().map(function (t) { return '<p>💡 ' + esc(t.text) + '</p>'; }).join("");
+    return '<section class="panel"><h2>💬 チョコのアドバイスを もう一度見る</h2><p>遊んでいるときに チョコが 教えてくれる アドバイスの 一覧だよ。読み飛ばしても、ここで もう一度 読めるよ。</p>' + items + '</section>';
+  }
   function tipSeen(id) { return Core.chocoTipShown(save, id); }
   function markTip(id) { Core.chocoMarkTip(save, id, today); }
   function materialTipText(type) {
@@ -3665,7 +3798,7 @@
     });
     if (!hasUnequipped) return null;
     markTip("equip");
-    return { id: "equip", text: "作った装備は「そうびする」を 押すと 身につけられるよ！こうげきは バトルのダメージが 増えて、まもりは エンドレスなどで ミスを防ぐ「盾」になるよ" };
+    return { id: "equip", text: EQUIP_TIP_TEXT };
   }
   /* クエスト結果画面用: 文脈ヒントを優先し、なければ一般ヒントを順番に1つだけ返す */
   function pickResultTip(droppedMats) {
@@ -3676,7 +3809,7 @@
     }
     if (save.wallet.stones >= Gacha.GACHA_COST && !tipSeen("gacha-ready")) {
       markTip("gacha-ready");
-      return { id: "gacha-ready", text: "💎 石が " + Gacha.GACHA_COST + "個 たまったよ！「ガチャ」で なかまを 呼べるよ。なかまは クエストで 応援してくれるよ" };
+      return { id: "gacha-ready", text: gachaReadyTipText() };
     }
     var eqTip = pickEquipTip();
     if (eqTip) return eqTip;
@@ -4207,6 +4340,8 @@
     }
     var howtoBtn = closest("[data-howto]");
     if (howtoBtn) { viewHowTo(); return; }
+    var introBtn = closest("[data-intro-done]");
+    if (introBtn) { save.introSeen = true; persist(); viewHome(takePendingLoginGot()); return; }
     var updBtn = closest("[data-updates]");
     if (updBtn) { updatesOpen = !updatesOpen; viewHome(0); return; }
     var gradeBtn = closest("[data-grade]");
@@ -4234,6 +4369,8 @@
         // 冒険者数カウンター: この端末で初めて冒険を始めたら1回だけ +1 (失敗しても進む)
         try { if (window.MojiStats) window.MojiStats.recordAdventurer(storage); } catch (e) { /* カウンターの失敗でゲームを止めない */ }
       }
+      // 初めて名前を入れて始めた人だけ、ホームの前に「はじめの一歩」を出す (3.660, P1-1)
+      if (inp && !save.introSeen) { viewIntro(); return; }
       viewHome(takePendingLoginGot());
       return;
     }
