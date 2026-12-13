@@ -594,3 +594,6 @@ ruby rt { font-size: 0.55em; color: #666; }
 .rankcode { color: #888; font-size: .8em; margin-left: 2px; }
 .rankscore { font-weight: bold; }
 .ranksub { color: #888; font-size: .85em; }
+.ranktabs { display: flex; gap: 8px; }
+.ranktabs .rankbtn { flex: 1; }
+.ranktabs .rankbtn.on { font-weight: bold; outline: 2px solid currentColor; }

@@ -192,6 +192,19 @@
   function shortCode(anonId) {
     return String(anonId || "").slice(0, 4);
   }
+  /* 日替わり枠 (3.681): 今日ふえた数・今週ふえた数・通算の3ボード。
+     日付は端末のローカル日付。週は月曜始まりで、週の月曜の日付をキーにする */
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function dayKeyOf(date) {
+    var d = date instanceof Date ? date : new Date(date);
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+  }
+  function weekKeyOf(date) {
+    var d = date instanceof Date ? new Date(date.getTime()) : new Date(date);
+    var dow = (d.getDay() + 6) % 7; // 月曜=0
+    d.setDate(d.getDate() - dow);
+    return dayKeyOf(d);
+  }
   function rankingDocUrl(anonId) {
     return BASE + "/" + RANKING_COLLECTION + "/" + encodeURIComponent(anonId);
   }
@@ -203,17 +216,29 @@
     if (!f || !rec || !rec.anonId) return Promise.resolve(false);
     var score = Math.max(0, Math.floor(Number(rec.score) || 0));
     var name = String(rec.name || "").slice(0, 50);
+    var now = rec.now ? new Date(rec.now) : new Date();
+    var todayKey = dayKeyOf(now);
+    var thisWeekKey = weekKeyOf(now);
     var last = null;
     try { last = JSON.parse(store.getItem(RANKING_SUBMITTED_KEY) || "null"); } catch (e) { last = null; }
-    if (last && last.anonId === rec.anonId && score <= last.score && name === last.name) {
+    if (last && last.anonId !== rec.anonId) last = null;
+    if (last && score <= last.score && name === last.name) {
       return Promise.resolve(false);
     }
+    /* 今日・今週ふえた数。初回送信は基準作りで増加0 (いきなり今日の1番にしない) */
+    var gain = last ? Math.max(0, score - last.score) : 0;
+    var dayGain = (last && last.dayKey === todayKey ? (last.dayGain || 0) : 0) + gain;
+    var weekGain = (last && last.weekKey === thisWeekKey ? (last.weekGain || 0) : 0) + gain;
     var fields = {
       name: { stringValue: name },
       anonId: { stringValue: String(rec.anonId).slice(0, 64) },
       score: intField(score),
       conquered: intField(rec.conquered),
       grade: intField(rec.grade),
+      dayKey: { stringValue: todayKey },
+      dayGain: intField(dayGain),
+      weekKey: { stringValue: thisWeekKey },
+      weekGain: intField(weekGain),
       hidden: { booleanValue: false },
       updatedAt: { timestampValue: new Date().toISOString() },
       appVersion: { stringValue: String(rec.appVersion || "").slice(0, 20) }
@@ -224,7 +249,7 @@
       body: JSON.stringify({ fields: fields })
     }).then(function (res) {
       if (res && res.ok) {
-        try { store.setItem(RANKING_SUBMITTED_KEY, JSON.stringify({ anonId: rec.anonId, score: score, name: name })); } catch (e) {}
+        try { store.setItem(RANKING_SUBMITTED_KEY, JSON.stringify({ anonId: rec.anonId, score: score, name: name, dayKey: todayKey, dayGain: dayGain, weekKey: thisWeekKey, weekGain: weekGain })); } catch (e) {}
         return true;
       }
       return false;
@@ -253,30 +278,58 @@
       return false;
     }).catch(function () { return false; });
   }
-  /* ランキング取得。失敗・ルール未許可なら null (= 準備中表示) */
-  function fetchRanking(limit) {
+  function parseRankingDocs(data) {
+    var docs = (data && data.documents) || [];
+    return docs.map(function (d) {
+      var fl = d.fields || {};
+      function iv(k) { return fl[k] ? parseInt(fl[k].integerValue, 10) : 0; }
+      function sv(k) { return fl[k] && fl[k].stringValue ? fl[k].stringValue : ""; }
+      return {
+        name: sv("name"), anonId: sv("anonId"),
+        score: iv("score"), conquered: iv("conquered"), grade: iv("grade"),
+        dayKey: sv("dayKey"), dayGain: iv("dayGain"),
+        weekKey: sv("weekKey"), weekGain: iv("weekGain"),
+        hidden: !!(fl.hidden && fl.hidden.booleanValue)
+      };
+    }).filter(function (r) { return !r.hidden && r.score >= 0 && r.name; });
+  }
+  function fetchRankingPage(orderField) {
     var f = fetchFn();
     if (!f) return Promise.resolve(null);
-    var url = BASE + "/" + RANKING_COLLECTION + "?orderBy=" + encodeURIComponent("score desc") + "&pageSize=100";
+    var url = BASE + "/" + RANKING_COLLECTION + "?orderBy=" + encodeURIComponent(orderField + " desc") + "&pageSize=100";
     return f(url, { method: "GET" }).then(function (res) {
       if (!res || !res.ok) return null;
       return res.json();
     }).then(function (data) {
-      if (!data) return null;
-      var docs = data.documents || [];
-      var rows = docs.map(function (d) {
-        var fl = d.fields || {};
-        return {
-          name: fl.name && fl.name.stringValue ? fl.name.stringValue : "",
-          anonId: fl.anonId && fl.anonId.stringValue ? fl.anonId.stringValue : "",
-          score: fl.score ? parseInt(fl.score.integerValue, 10) : 0,
-          conquered: fl.conquered ? parseInt(fl.conquered.integerValue, 10) : 0,
-          grade: fl.grade ? parseInt(fl.grade.integerValue, 10) : 0,
-          hidden: !!(fl.hidden && fl.hidden.booleanValue)
-        };
-      }).filter(function (r) { return !r.hidden && r.score >= 0 && r.name; });
+      return data ? parseRankingDocs(data) : null;
+    }).catch(function () { return null; });
+  }
+  /* ランキング取得 (通算)。失敗・ルール未許可なら null (= 準備中表示) */
+  function fetchRanking(limit) {
+    return fetchRankingPage("score").then(function (rows) {
+      if (!rows) return null;
       rows.sort(function (a, b) { return b.score - a.score || b.conquered - a.conquered; });
       return rows.slice(0, limit || 50);
+    });
+  }
+  /* 3ボード取得 (今日/今週/通算)。どれか失敗したら null */
+  function fetchRankingBoards(limit, now) {
+    var todayKey = dayKeyOf(now || new Date());
+    var thisWeekKey = weekKeyOf(now || new Date());
+    var lim = limit || 50;
+    return Promise.all([
+      fetchRankingPage("dayGain"),
+      fetchRankingPage("weekGain"),
+      fetchRankingPage("score")
+    ]).then(function (r) {
+      if (!r[0] || !r[1] || !r[2]) return null;
+      var today = r[0].filter(function (x) { return x.dayKey === todayKey && x.dayGain > 0; });
+      today.sort(function (a, b) { return b.dayGain - a.dayGain || b.score - a.score; });
+      var week = r[1].filter(function (x) { return x.weekKey === thisWeekKey && x.weekGain > 0; });
+      week.sort(function (a, b) { return b.weekGain - a.weekGain || b.score - a.score; });
+      var total = r[2].slice();
+      total.sort(function (a, b) { return b.score - a.score || b.conquered - a.conquered; });
+      return { today: today.slice(0, lim), week: week.slice(0, lim), total: total.slice(0, lim) };
     }).catch(function () { return null; });
   }
 
@@ -291,7 +344,8 @@
     RANKING_COLLECTION: RANKING_COLLECTION, RANKING_CONSENT_KEY: RANKING_CONSENT_KEY,
     rankingConsent: rankingConsent, setRankingConsent: setRankingConsent,
     shortCode: shortCode, submitRanking: submitRanking,
-    withdrawRanking: withdrawRanking, fetchRanking: fetchRanking
+    withdrawRanking: withdrawRanking, fetchRanking: fetchRanking,
+    fetchRankingBoards: fetchRankingBoards, dayKeyOf: dayKeyOf, weekKeyOf: weekKeyOf
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Stats;
   global.MojiStats = Stats;

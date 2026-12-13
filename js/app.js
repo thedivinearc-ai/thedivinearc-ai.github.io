@@ -2052,7 +2052,9 @@
     app.innerHTML = '<h1 class="ptitle">クエストをえらぶ</h1>' + howtoLinkHTML() + gradeSelectorHTML() + diffPanel + examPanelHTML() + challengePanel + rushPanel + starNoteHTML() + cards + nav("quests");
   }
 
-  /* ---------- ランキング画面 (3.680) ---------- */
+  /* ---------- ランキング画面 (3.680、3.681で今日/今週/通算) ---------- */
+  var rankingTab = "today";
+  var rankingBoards = null;
   function viewRanking() {
     lastMainView = "ranking";
     var counts = zukanCounts();
@@ -2061,31 +2063,50 @@
       '<section class="panel"><p>図鑑に あつめた モンスターの 数で ならんでるよ。' +
       'おうちの人が OKした 人だけ のってるよ。</p>' +
       '<p>きみの モンスター：<b>' + counts.defeated + '体</b>（制覇 ' + counts.conquered + '体）</p></section>';
-    app.innerHTML = head + '<section class="panel"><p>よみこみ中…</p></section>' + nav("home") + footerHTML();
-    function render(rows) {
-      var body;
-      if (!rows) {
-        body = '<section class="panel"><p>ランキングは まだ 準備中だよ。もう少し まってね。</p></section>';
-      } else if (!rows.length) {
-        body = '<section class="panel"><p>まだ だれも のってないよ。おうちの人モードで「ランキングに のせる」を ONにすると、きみが 1番目に なれるかも。</p></section>';
-      } else {
-        var medals = ["🥇", "🥈", "🥉"];
-        body = '<section class="panel">' + rows.map(function (r, i) {
-          var code = window.MojiStats && window.MojiStats.shortCode ? window.MojiStats.shortCode(r.anonId) : "";
-          var mine = myAnonId && r.anonId === myAnonId;
-          return '<div class="rankrow' + (mine ? " mine" : "") + '">' +
-            '<span class="rankpos">' + (medals[i] || (i + 1) + "位") + '</span> ' +
-            '<span class="rankname">' + esc(r.name) + (code ? '<span class="rankcode">#' + esc(code) + '</span>' : "") + (mine ? "（きみ）" : "") + '</span> ' +
-            '<span class="rankscore">' + r.score + '体</span>' +
-            (r.conquered ? '<span class="ranksub">制覇' + r.conquered + '</span>' : "") +
-            '</div>';
-        }).join("") + '</section>';
+    function tabsHTML() {
+      function tab(id, label) {
+        return '<button class="rankbtn' + (rankingTab === id ? " on" : "") + '" data-ranktab="' + id + '">' + label + '</button>';
       }
-      app.innerHTML = head + body + nav("home") + footerHTML();
+      return '<section class="panel ranktabs">' + tab("today", "今日の1番") + tab("week", "今週") + tab("total", "通算") + '</section>';
     }
+    function render(boards) {
+      rankingBoards = boards;
+      var body;
+      if (!boards) {
+        body = '<section class="panel"><p>ランキングは まだ 準備中だよ。もう少し まってね。</p></section>';
+      } else {
+        var rows = boards[rankingTab] || [];
+        if (!rows.length) {
+          body = '<section class="panel"><p>' +
+            (rankingTab === "today" ? "今日は まだ だれも ふえてないよ。クエストで モンスターを あつめると ここに のるよ。"
+              : rankingTab === "week" ? "今週は まだ だれも ふえてないよ。"
+              : "まだ だれも のってないよ。おうちの人モードで「ランキングに のせる」を ONにすると、きみが 1番目に なれるかも。") +
+            '</p></section>';
+        } else {
+          var medals = ["🥇", "🥈", "🥉"];
+          body = '<section class="panel">' + rows.map(function (r, i) {
+            var code = window.MojiStats && window.MojiStats.shortCode ? window.MojiStats.shortCode(r.anonId) : "";
+            var mine = myAnonId && r.anonId === myAnonId;
+            var val = rankingTab === "today" ? "+" + r.dayGain + "体"
+              : rankingTab === "week" ? "+" + r.weekGain + "体"
+              : r.score + "体";
+            return '<div class="rankrow' + (mine ? " mine" : "") + '">' +
+              '<span class="rankpos">' + (medals[i] || (i + 1) + "位") + '</span> ' +
+              '<span class="rankname">' + esc(r.name) + (code ? '<span class="rankcode">#' + esc(code) + '</span>' : "") + (mine ? "（きみ）" : "") + '</span> ' +
+              '<span class="rankscore">' + val + '</span>' +
+              (rankingTab !== "total" ? '<span class="ranksub">ぜんぶで' + r.score + '体</span>'
+                : r.conquered ? '<span class="ranksub">制覇' + r.conquered + '</span>' : "") +
+              '</div>';
+          }).join("") + '</section>';
+        }
+      }
+      app.innerHTML = head + tabsHTML() + body + nav("home") + footerHTML();
+    }
+    if (rankingBoards) { render(rankingBoards); return; }
+    app.innerHTML = head + tabsHTML() + '<section class="panel"><p>よみこみ中…</p></section>' + nav("home") + footerHTML();
     try {
-      if (window.MojiStats && window.MojiStats.fetchRanking) {
-        window.MojiStats.fetchRanking(50).then(render).catch(function () { render(null); });
+      if (window.MojiStats && window.MojiStats.fetchRankingBoards) {
+        window.MojiStats.fetchRankingBoards(50).then(render).catch(function () { render(null); });
       } else render(null);
     } catch (e) { render(null); }
   }
@@ -4468,7 +4489,9 @@
     var howtoBtn = closest("[data-howto]");
     if (howtoBtn) { viewHowTo(); return; }
     var rankingBtn = closest("[data-ranking]");
-    if (rankingBtn) { viewRanking(); return; }
+    if (rankingBtn) { rankingBoards = null; viewRanking(); return; }
+    var rankTabBtn = closest("[data-ranktab]");
+    if (rankTabBtn) { rankingTab = rankTabBtn.getAttribute("data-ranktab"); viewRanking(); return; }
     var introBtn = closest("[data-intro-done]");
     if (introBtn) { save.introSeen = true; persist(); viewHome(takePendingLoginGot()); return; }
     var updBtn = closest("[data-updates]");
