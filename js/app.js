@@ -2578,11 +2578,16 @@
       '<p>既定では載せません。「載せる」にした場合だけ、名前・モンスター数・級が送信されます。いつでも止められ、止めると一覧から消えます。名前が公開されるため、この設定はおうちの人だけが決めてください。</p>' +
       '<p>現在の設定：<b>' + (rankingOn ? '載せる' : '載せない（既定）') + '</b></p>' +
       '<p><button class="rankbtn" id="ranking-toggle">' + (rankingOn ? '載せないにする' : '載せるにする') + '</button></p></section>';
+    var inviteHTML = '<section class="panel"><h2>🎁 Muse 招待コード</h2>' +
+      '<p>このアプリを作っているAI「Muse」の招待コードです。コードをコピーして、Museの登録画面で入力すると使えます。</p>' +
+      ["WXIZEJ", "5PX8WJ", "XDFPYY"].map(function (c) {
+        return '<p><code>' + c + '</code> <button class="rankbtn" data-invite="' + c + '">コピーする</button></p>';
+      }).join("") + '</section>';
     app.innerHTML = '<h1 class="ptitle">🏠 おうちの人モード</h1>' +
       '<section class="panel"><h2>📊 学習サマリー（' + esc(Core.playerName(save)) + '）</h2>' +
       '<div>Lv.' + lv.level + '（経験値 ' + lv.xp + '）／ 図鑑 ' + sum.defeated + ' / ' + sum.total + ' 体（制覇 ' + sum.conquered + '）／ ' + save.streak.count + '日連続</div>' +
       '<h3>分野別の正解率</h3>' + accHTML + '</section>' +
-      examHTML + reportHTML + examDateHTML + offerHTML + profHTML + premHTML + transferHTML + playlogHTML + rankingHTML +
+      examHTML + reportHTML + examDateHTML + offerHTML + profHTML + premHTML + transferHTML + playlogHTML + rankingHTML + inviteHTML +
       '<section class="panel"><h2>🖨 復習プリント</h2><p>最近まちがえた漢字・苦手な漢字を集めた、A4判の復習プリントを作れます。問題のページと答えのページに分かれて印刷されます。</p>' +
       (Core.weakKanjiForPrint(save, today, 10).length
         ? '<button class="rankbtn" data-printsheet="1">復習プリントを作る（苦手な漢字 ' + Core.weakKanjiForPrint(save, today, 10).length + '件）</button>'
@@ -4468,6 +4473,14 @@
         trackEvent("share", { method: "fallback" });
         viewHome(0);
       }
+      return;
+    }
+    var inviteBtn = closest("[data-invite]");
+    if (inviteBtn) {
+      var code = inviteBtn.getAttribute("data-invite");
+      if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).then(function () { inviteBtn.textContent = "✅ コピーしました"; }, function () { alert(code); });
+      } else { alert(code); }
       return;
     }
     var copyBtn = closest("[data-copyurl]");
