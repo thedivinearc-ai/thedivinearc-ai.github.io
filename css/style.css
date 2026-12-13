@@ -585,3 +585,12 @@ ruby rt { font-size: 0.55em; color: #666; }
 .bossline.locked { color: #777; }
 .bossline.done { color: #1d7a3a; }
 .bossline.next { color: #b26a00; font-weight: bold; }
+
+/* ランキング (3.680) */
+.rankrow { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; border-bottom: 1px solid rgba(0,0,0,.08); }
+.rankrow.mine { background: rgba(255, 193, 7, .18); border-radius: 8px; font-weight: bold; }
+.rankpos { min-width: 3em; }
+.rankname { flex: 1; overflow-wrap: anywhere; }
+.rankcode { color: #888; font-size: .8em; margin-left: 2px; }
+.rankscore { font-weight: bold; }
+.ranksub { color: #888; font-size: .85em; }

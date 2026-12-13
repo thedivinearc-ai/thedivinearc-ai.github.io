@@ -164,6 +164,122 @@
       .catch(function () { return false; });
   }
 
+
+  /* ---------- ランキング (3.680) ----------
+     図鑑に集めたモンスター数 (全級合計) のランキング。1匿名ID=1ドキュメント
+     (ドキュメントID=匿名ID) でベストスコア1行を構造で保証する。
+     掲載はおうちの人の同意制 (既定OFF、端末単位キー)。同意OFFでは送信しない。
+     名前は「名前#識別コード (匿名ID先頭4文字)」で表示し、同名でも区別できる。
+     名前を変えても匿名IDとスコアは引き継ぐ (同じドキュメントを更新する)。
+     掲載をやめると hidden=true にして一覧から消す。
+     ルール未許可・失敗時は例外を出さず false / null (ゲームに影響しない)。 */
+  var RANKING_COLLECTION = "mojinokuni_ranking";
+  var RANKING_CONSENT_KEY = "mojinokuni-ranking-consent";
+  var RANKING_SUBMITTED_KEY = "mojinokuni-ranking-submitted";
+
+  function rankingConsent(store) {
+    try { return !!store && store.getItem(RANKING_CONSENT_KEY) === "1"; }
+    catch (e) { return false; }
+  }
+  function setRankingConsent(store, on) {
+    try {
+      if (!store) return false;
+      if (on) store.setItem(RANKING_CONSENT_KEY, "1");
+      else store.removeItem(RANKING_CONSENT_KEY);
+      return true;
+    } catch (e) { return false; }
+  }
+  function shortCode(anonId) {
+    return String(anonId || "").slice(0, 4);
+  }
+  function rankingDocUrl(anonId) {
+    return BASE + "/" + RANKING_COLLECTION + "/" + encodeURIComponent(anonId);
+  }
+  /* スコア送信。同意OFF・匿名IDなし・前回送信から進歩なし (スコアも名前も同じ)
+     なら通信しない。ベストスコアだけが残るよう、前回より低いスコアは送らない */
+  function submitRanking(store, rec) {
+    if (!rankingConsent(store)) return Promise.resolve(false);
+    var f = fetchFn();
+    if (!f || !rec || !rec.anonId) return Promise.resolve(false);
+    var score = Math.max(0, Math.floor(Number(rec.score) || 0));
+    var name = String(rec.name || "").slice(0, 50);
+    var last = null;
+    try { last = JSON.parse(store.getItem(RANKING_SUBMITTED_KEY) || "null"); } catch (e) { last = null; }
+    if (last && last.anonId === rec.anonId && score <= last.score && name === last.name) {
+      return Promise.resolve(false);
+    }
+    var fields = {
+      name: { stringValue: name },
+      anonId: { stringValue: String(rec.anonId).slice(0, 64) },
+      score: intField(score),
+      conquered: intField(rec.conquered),
+      grade: intField(rec.grade),
+      hidden: { booleanValue: false },
+      updatedAt: { timestampValue: new Date().toISOString() },
+      appVersion: { stringValue: String(rec.appVersion || "").slice(0, 20) }
+    };
+    return f(rankingDocUrl(rec.anonId), {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: fields })
+    }).then(function (res) {
+      if (res && res.ok) {
+        try { store.setItem(RANKING_SUBMITTED_KEY, JSON.stringify({ anonId: rec.anonId, score: score, name: name })); } catch (e) {}
+        return true;
+      }
+      return false;
+    }).catch(function () { return false; });
+  }
+  /* 掲載をやめる: hidden=true にして一覧から消す */
+  function withdrawRanking(store, anonId) {
+    var f = fetchFn();
+    if (!f || !anonId) return Promise.resolve(false);
+    var fields = {
+      name: { stringValue: "" },
+      anonId: { stringValue: String(anonId).slice(0, 64) },
+      score: { integerValue: "-1" },
+      hidden: { booleanValue: true },
+      updatedAt: { timestampValue: new Date().toISOString() }
+    };
+    return f(rankingDocUrl(anonId), {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: fields })
+    }).then(function (res) {
+      if (res && res.ok) {
+        try { store.removeItem(RANKING_SUBMITTED_KEY); } catch (e) {}
+        return true;
+      }
+      return false;
+    }).catch(function () { return false; });
+  }
+  /* ランキング取得。失敗・ルール未許可なら null (= 準備中表示) */
+  function fetchRanking(limit) {
+    var f = fetchFn();
+    if (!f) return Promise.resolve(null);
+    var url = BASE + "/" + RANKING_COLLECTION + "?orderBy=" + encodeURIComponent("score desc") + "&pageSize=100";
+    return f(url, { method: "GET" }).then(function (res) {
+      if (!res || !res.ok) return null;
+      return res.json();
+    }).then(function (data) {
+      if (!data) return null;
+      var docs = data.documents || [];
+      var rows = docs.map(function (d) {
+        var fl = d.fields || {};
+        return {
+          name: fl.name && fl.name.stringValue ? fl.name.stringValue : "",
+          anonId: fl.anonId && fl.anonId.stringValue ? fl.anonId.stringValue : "",
+          score: fl.score ? parseInt(fl.score.integerValue, 10) : 0,
+          conquered: fl.conquered ? parseInt(fl.conquered.integerValue, 10) : 0,
+          grade: fl.grade ? parseInt(fl.grade.integerValue, 10) : 0,
+          hidden: !!(fl.hidden && fl.hidden.booleanValue)
+        };
+      }).filter(function (r) { return !r.hidden && r.score >= 0 && r.name; });
+      rows.sort(function (a, b) { return b.score - a.score || b.conquered - a.conquered; });
+      return rows.slice(0, limit || 50);
+    }).catch(function () { return null; });
+  }
+
   var Stats = {
     PROJECT: PROJECT, COLLECTION: COLLECTION,
     VISIT_SESSION_KEY: VISIT_SESSION_KEY, ADVENTURER_KEY: ADVENTURER_KEY,
@@ -171,7 +287,11 @@
     recordVisit: recordVisit, recordAdventurer: recordAdventurer,
     boot: boot, formatNumber: formatNumber, formatLine: formatLine,
     PLAYLOG_COLLECTION: PLAYLOG_COLLECTION, PLAYLOG_CONSENT_KEY: PLAYLOG_CONSENT_KEY,
-    playLogConsent: playLogConsent, setPlayLogConsent: setPlayLogConsent, recordPlay: recordPlay
+    playLogConsent: playLogConsent, setPlayLogConsent: setPlayLogConsent, recordPlay: recordPlay,
+    RANKING_COLLECTION: RANKING_COLLECTION, RANKING_CONSENT_KEY: RANKING_CONSENT_KEY,
+    rankingConsent: rankingConsent, setRankingConsent: setRankingConsent,
+    shortCode: shortCode, submitRanking: submitRanking,
+    withdrawRanking: withdrawRanking, fetchRanking: fetchRanking
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Stats;
   global.MojiStats = Stats;

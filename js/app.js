@@ -153,6 +153,32 @@
       }
     } catch (e) { /* 記録の失敗でゲームを止めない */ }
   }
+  /* ランキング (3.680): 図鑑に集めたモンスター数 (全級合計) がスコア。
+     掲載はおうちの人モードの同意制 (既定OFF)。同意OFFでは何も送らない */
+  function zukanCounts() {
+    var d = 0, c = 0;
+    Object.keys(save.monsters || {}).forEach(function (k) {
+      var st = Core.monsterStatus(save, k);
+      if (st === "defeated" || st === "conquered") d++;
+      if (st === "conquered") c++;
+    });
+    return { defeated: d, conquered: c };
+  }
+  function maybeSubmitRanking() {
+    try {
+      if (!window.MojiStats || !window.MojiStats.submitRanking) return;
+      if (!window.MojiStats.rankingConsent(storage)) return;
+      var hadAnonId = typeof save.anonId === "string" && !!save.anonId;
+      var anonId = Core.ensureAnonId ? Core.ensureAnonId(save) : "";
+      if (!hadAnonId && anonId) persist();
+      var counts = zukanCounts();
+      window.MojiStats.submitRanking(storage, {
+        name: Core.playerName(save), anonId: anonId,
+        score: counts.defeated, conquered: counts.conquered,
+        grade: currentKankenGrade(), appVersion: Core.APP_VERSION
+      });
+    } catch (e) { /* ランキングの失敗でゲームを止めない */ }
+  }
   function shuffle(a) {
     a = a.slice();
     for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; }
@@ -1672,6 +1698,8 @@
       '<section class="panel versionrow"><div>📱 アプリのバージョン <b>' + esc(Core.APP_VERSION) + '</b></div>' +
       '<button class="rankbtn" data-reload="1">🔄 最新版に更新（キャッシュを上書き）</button>' +
       '<p class="note">画面が 古いままのときに 押してね。最新のアプリを 取り直して 開き直すよ。</p></section>' +
+      '<section class="panel"><h2>🏆 ランキング</h2><p>図鑑に あつめた モンスターの 数で ならんでるよ。</p>' +
+      '<button class="bigbtn" data-ranking="1">ランキングを 見る</button></section>' +
       '<section class="panel"><h2>❓ あそびかた</h2><p>モンスターの見た目の意味や、装備・石・なかまのことを まとめたよ。</p>' +
       '<button class="bigbtn" data-howto="1">あそびかたを 見る</button></section>' +
       // おうちの人モードへの小さな入口 (3.660, P2-5): ホームからも入れるように
@@ -2022,6 +2050,44 @@
         '<p class="intro">' + esc(ch ? ch.intro : "") + '</p><div class="ranks">' + ranks + '</div>' + bossHTML + '</section>';
     }).join("");
     app.innerHTML = '<h1 class="ptitle">クエストをえらぶ</h1>' + howtoLinkHTML() + gradeSelectorHTML() + diffPanel + examPanelHTML() + challengePanel + rushPanel + starNoteHTML() + cards + nav("quests");
+  }
+
+  /* ---------- ランキング画面 (3.680) ---------- */
+  function viewRanking() {
+    lastMainView = "ranking";
+    var counts = zukanCounts();
+    var myAnonId = (typeof save.anonId === "string" && save.anonId) ? save.anonId : "";
+    var head = '<h1 class="ptitle">🏆 ランキング</h1>' +
+      '<section class="panel"><p>図鑑に あつめた モンスターの 数で ならんでるよ。' +
+      'おうちの人が OKした 人だけ のってるよ。</p>' +
+      '<p>きみの モンスター：<b>' + counts.defeated + '体</b>（制覇 ' + counts.conquered + '体）</p></section>';
+    app.innerHTML = head + '<section class="panel"><p>よみこみ中…</p></section>' + nav("home") + footerHTML();
+    function render(rows) {
+      var body;
+      if (!rows) {
+        body = '<section class="panel"><p>ランキングは まだ 準備中だよ。もう少し まってね。</p></section>';
+      } else if (!rows.length) {
+        body = '<section class="panel"><p>まだ だれも のってないよ。おうちの人モードで「ランキングに のせる」を ONにすると、きみが 1番目に なれるかも。</p></section>';
+      } else {
+        var medals = ["🥇", "🥈", "🥉"];
+        body = '<section class="panel">' + rows.map(function (r, i) {
+          var code = window.MojiStats && window.MojiStats.shortCode ? window.MojiStats.shortCode(r.anonId) : "";
+          var mine = myAnonId && r.anonId === myAnonId;
+          return '<div class="rankrow' + (mine ? " mine" : "") + '">' +
+            '<span class="rankpos">' + (medals[i] || (i + 1) + "位") + '</span> ' +
+            '<span class="rankname">' + esc(r.name) + (code ? '<span class="rankcode">#' + esc(code) + '</span>' : "") + (mine ? "（きみ）" : "") + '</span> ' +
+            '<span class="rankscore">' + r.score + '体</span>' +
+            (r.conquered ? '<span class="ranksub">制覇' + r.conquered + '</span>' : "") +
+            '</div>';
+        }).join("") + '</section>';
+      }
+      app.innerHTML = head + body + nav("home") + footerHTML();
+    }
+    try {
+      if (window.MojiStats && window.MojiStats.fetchRanking) {
+        window.MojiStats.fetchRanking(50).then(render).catch(function () { render(null); });
+      } else render(null);
+    } catch (e) { render(null); }
   }
 
   function viewZukan(filter) {
@@ -2482,11 +2548,18 @@
       '<p>既定では送りません。「送る」にした場合だけ送信します。いつでも止められます。名前が含まれるため、この設定はおうちの人だけが決めてください。</p>' +
       '<p>現在の設定：<b>' + (playlogOn ? '送る' : '送らない（既定）') + '</b></p>' +
       '<p><button class="rankbtn" id="playlog-toggle">' + (playlogOn ? '送らないにする' : '送るにする') + '</button></p></section>';
+    // ランキング掲載の同意 (3.680): 既定OFF。名前が公開されるため親モード限定
+    var rankingOn = !!(window.MojiStats && window.MojiStats.rankingConsent && window.MojiStats.rankingConsent(storage));
+    var rankingHTML = '<section class="panel"><h2>🏆 ランキングへの掲載</h2>' +
+      '<p>図鑑に集めたモンスター数（全級合計）のランキングに、プレイヤー名と識別コード（名前の後ろの #英数字）を載せる設定です。同名の人がいても識別コードで区別できます。</p>' +
+      '<p>既定では載せません。「載せる」にした場合だけ、名前・モンスター数・級が送信されます。いつでも止められ、止めると一覧から消えます。名前が公開されるため、この設定はおうちの人だけが決めてください。</p>' +
+      '<p>現在の設定：<b>' + (rankingOn ? '載せる' : '載せない（既定）') + '</b></p>' +
+      '<p><button class="rankbtn" id="ranking-toggle">' + (rankingOn ? '載せないにする' : '載せるにする') + '</button></p></section>';
     app.innerHTML = '<h1 class="ptitle">🏠 おうちの人モード</h1>' +
       '<section class="panel"><h2>📊 学習サマリー（' + esc(Core.playerName(save)) + '）</h2>' +
       '<div>Lv.' + lv.level + '（経験値 ' + lv.xp + '）／ 図鑑 ' + sum.defeated + ' / ' + sum.total + ' 体（制覇 ' + sum.conquered + '）／ ' + save.streak.count + '日連続</div>' +
       '<h3>分野別の正解率</h3>' + accHTML + '</section>' +
-      examHTML + reportHTML + examDateHTML + offerHTML + profHTML + premHTML + transferHTML + playlogHTML +
+      examHTML + reportHTML + examDateHTML + offerHTML + profHTML + premHTML + transferHTML + playlogHTML + rankingHTML +
       '<section class="panel"><h2>🖨 復習プリント</h2><p>最近まちがえた漢字・苦手な漢字を集めた、A4判の復習プリントを作れます。問題のページと答えのページに分かれて印刷されます。</p>' +
       (Core.weakKanjiForPrint(save, today, 10).length
         ? '<button class="rankbtn" data-printsheet="1">復習プリントを作る（苦手な漢字 ' + Core.weakKanjiForPrint(save, today, 10).length + '件）</button>'
@@ -2564,6 +2637,17 @@
     if (plt) plt.addEventListener("click", function () {
       if (window.MojiStats && window.MojiStats.setPlayLogConsent) {
         window.MojiStats.setPlayLogConsent(storage, !playlogOn);
+      }
+      viewParent();
+    });
+    var rkt = document.getElementById("ranking-toggle");
+    if (rkt) rkt.addEventListener("click", function () {
+      if (window.MojiStats && window.MojiStats.setRankingConsent) {
+        window.MojiStats.setRankingConsent(storage, !rankingOn);
+        if (!rankingOn) maybeSubmitRanking();
+        else if (window.MojiStats.withdrawRanking && save.anonId) {
+          window.MojiStats.withdrawRanking(storage, save.anonId);
+        }
       }
       viewParent();
     });
@@ -4259,6 +4343,7 @@
     if (s.answers.length > 0) recordPlayLog(
       s.rush ? "rush" : s.endless ? "endless" : s.hardcore ? "hardcore" : s.boss ? "boss" : "quest",
       currentKankenGrade(), okCount, s.answers.length, null);
+    maybeSubmitRanking();
     if (levelAfter > levelBefore) trackEvent("level_up", { level: levelAfter });
     if (res.conquered && res.conquered.length) trackEvent("zukan_conquer", { field: s.field, conquered_count: res.conquered.length });
     var matStr = Object.keys(res.materials).map(function (t) { return t + "素材×" + res.materials[t]; }).join("、");
@@ -4382,6 +4467,8 @@
     }
     var howtoBtn = closest("[data-howto]");
     if (howtoBtn) { viewHowTo(); return; }
+    var rankingBtn = closest("[data-ranking]");
+    if (rankingBtn) { viewRanking(); return; }
     var introBtn = closest("[data-intro-done]");
     if (introBtn) { save.introSeen = true; persist(); viewHome(takePendingLoginGot()); return; }
     var updBtn = closest("[data-updates]");
