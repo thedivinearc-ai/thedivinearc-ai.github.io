@@ -2520,9 +2520,13 @@
         return;
       }
       var names = r.info.profiles.map(function (p) { return esc(p.name); }).join("、");
-      var at = r.info.exportedAt ? esc(r.info.exportedAt.slice(0, 10)) : "不明";
+      var at = "不明";
+      if (r.info.exportedAt) {
+        var expD = new Date(r.info.exportedAt);
+        at = isNaN(expD.getTime()) ? esc(r.info.exportedAt.slice(0, 10)) : esc(Core.todayStr(expD));
+      }
       prev.innerHTML = '<p>このコードの中身：</p>' +
-        '<p>プレイヤー：<b>' + names + '</b>（' + r.info.profiles.length + '人）／ コードを出した日：<b>' + at + '</b>' + (r.info.premium ? '／ プレミアム：あり' : '') + '</p>' +
+        '<p>プレイヤー：<b>' + names + '</b>（' + r.info.profiles.length + '人）／ コードを出した日：<b>' + at + '</b>' + (r.info.premium ? '／ プレミアム：あり' : '／ プレミアム：なし') + '</p>' +
         '<p class="warn">⚠️ 「上書きして戻す」を押すと、今この端末にあるセーブは消えて、このコードの内容に置き換わります。元には戻せません。</p>' +
         '<p><button class="dangerbtn" id="transfer-apply">上書きして戻す</button></p>';
       var tap = document.getElementById("transfer-apply");
