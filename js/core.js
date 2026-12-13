@@ -9,7 +9,7 @@
      第3位は 0 に戻す (3.511 → 3.520)／メジャーアップ = 整数部を +1 し小数部は 000 (3.520 → 4.000)。
      フッター表示はこの値を出し、SWキャッシュ名は "mojinokuni-v" + この文字列と一致させること
      (sw.js はこの定数を参照できないため、test_version.js が両者の一致を検証する) */
-  var APP_VERSION = "3.670";
+  var APP_VERSION = "3.671";
   var QUESTIONS_PER_QUEST = 10;
   var LOGIN_STONES = 10;
   var TICKET_MAX = 3;
@@ -428,6 +428,19 @@
   }
 
   /* ---------- プレイヤー名 ---------- */
+  /* 匿名ID (3.671): 遊んだ記録で同名の人を区別するための裏側のID。
+     名前の一意チェックはしない (同名OK)。プロフィールごとに1つ持ち、
+     セーブ・引き継ぎコードと一緒に移るので、端末を替えても同じ人として数えられる。
+     旧セーブには無いので、最初に必要になったときに生成する */
+  function ensureAnonId(save) {
+    if (!save || typeof save !== "object") return "";
+    if (typeof save.anonId !== "string" || !save.anonId) {
+      var s = "";
+      for (var i = 0; i < 16; i++) s += "0123456789abcdef"[Math.floor(Math.random() * 16)];
+      save.anonId = s;
+    }
+    return save.anonId;
+  }
   function playerName(save) {
     var n = save.player && save.player.name ? String(save.player.name) : "";
     return n || DEFAULT_NAME;
@@ -2254,7 +2267,7 @@
     defaultSave: defaultSave, loadSave: loadSave, storeSave: storeSave,
     makeTransferCode: makeTransferCode, parseTransferCode: parseTransferCode, applyTransferCode: applyTransferCode,
     DEFAULT_NAME: DEFAULT_NAME, NAME_MAX: NAME_MAX,
-    playerName: playerName, setPlayerName: setPlayerName,
+    playerName: playerName, setPlayerName: setPlayerName, ensureAnonId: ensureAnonId,
     xpOf: xpOf, levelThreshold: levelThreshold, levelInfo: levelInfo,
     createBattle: createBattle, battleAttack: battleAttack,
     SECRET_APPEAR_RATE: SECRET_APPEAR_RATE, SECRET_HP_PER_QUESTION: SECRET_HP_PER_QUESTION,

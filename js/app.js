@@ -143,8 +143,11 @@
   function recordPlayLog(mode, grade, correct, total, score) {
     try {
       if (window.MojiStats && window.MojiStats.recordPlay) {
+        var hadAnonId = typeof save.anonId === "string" && !!save.anonId;
+        var anonId = Core.ensureAnonId ? Core.ensureAnonId(save) : "";
+        if (!hadAnonId && anonId) persist();
         window.MojiStats.recordPlay(storage, {
-          name: Core.playerName(save), mode: mode, grade: grade,
+          name: Core.playerName(save), anonId: anonId, mode: mode, grade: grade,
           correct: correct, total: total, score: score, appVersion: Core.APP_VERSION
         });
       }

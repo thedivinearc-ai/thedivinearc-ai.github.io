@@ -152,6 +152,7 @@
       at: { timestampValue: new Date().toISOString() },
       appVersion: { stringValue: String(rec.appVersion || "").slice(0, 20) }
     };
+    if (typeof rec.anonId === "string" && rec.anonId) fields.anonId = { stringValue: rec.anonId.slice(0, 64) };
     if (typeof rec.correct === "number" && isFinite(rec.correct)) fields.correct = intField(rec.correct);
     if (typeof rec.total === "number" && isFinite(rec.total)) fields.total = intField(rec.total);
     if (typeof rec.score === "number" && isFinite(rec.score)) fields.score = intField(rec.score);
