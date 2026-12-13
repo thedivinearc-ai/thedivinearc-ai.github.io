@@ -205,6 +205,10 @@
     d.setDate(d.getDate() - dow);
     return dayKeyOf(d);
   }
+  function monthKeyOf(date) {
+    var d = date instanceof Date ? date : new Date(date);
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1);
+  }
   function rankingDocUrl(anonId) {
     return BASE + "/" + RANKING_COLLECTION + "/" + encodeURIComponent(anonId);
   }
@@ -219,6 +223,7 @@
     var now = rec.now ? new Date(rec.now) : new Date();
     var todayKey = dayKeyOf(now);
     var thisWeekKey = weekKeyOf(now);
+    var thisMonthKey = monthKeyOf(now);
     var last = null;
     try { last = JSON.parse(store.getItem(RANKING_SUBMITTED_KEY) || "null"); } catch (e) { last = null; }
     if (last && last.anonId !== rec.anonId) last = null;
@@ -229,6 +234,7 @@
     var gain = last ? Math.max(0, score - last.score) : 0;
     var dayGain = (last && last.dayKey === todayKey ? (last.dayGain || 0) : 0) + gain;
     var weekGain = (last && last.weekKey === thisWeekKey ? (last.weekGain || 0) : 0) + gain;
+    var monthGain = (last && last.monthKey === thisMonthKey ? (last.monthGain || 0) : 0) + gain;
     var fields = {
       name: { stringValue: name },
       anonId: { stringValue: String(rec.anonId).slice(0, 64) },
@@ -239,6 +245,8 @@
       dayGain: intField(dayGain),
       weekKey: { stringValue: thisWeekKey },
       weekGain: intField(weekGain),
+      monthKey: { stringValue: thisMonthKey },
+      monthGain: intField(monthGain),
       hidden: { booleanValue: false },
       updatedAt: { timestampValue: new Date().toISOString() },
       appVersion: { stringValue: String(rec.appVersion || "").slice(0, 20) }
@@ -249,7 +257,7 @@
       body: JSON.stringify({ fields: fields })
     }).then(function (res) {
       if (res && res.ok) {
-        try { store.setItem(RANKING_SUBMITTED_KEY, JSON.stringify({ anonId: rec.anonId, score: score, name: name, dayKey: todayKey, dayGain: dayGain, weekKey: thisWeekKey, weekGain: weekGain })); } catch (e) {}
+        try { store.setItem(RANKING_SUBMITTED_KEY, JSON.stringify({ anonId: rec.anonId, score: score, name: name, dayKey: todayKey, dayGain: dayGain, weekKey: thisWeekKey, weekGain: weekGain, monthKey: thisMonthKey, monthGain: monthGain })); } catch (e) {}
         return true;
       }
       return false;
@@ -289,6 +297,7 @@
         score: iv("score"), conquered: iv("conquered"), grade: iv("grade"),
         dayKey: sv("dayKey"), dayGain: iv("dayGain"),
         weekKey: sv("weekKey"), weekGain: iv("weekGain"),
+        monthKey: sv("monthKey"), monthGain: iv("monthGain"),
         hidden: !!(fl.hidden && fl.hidden.booleanValue)
       };
     }).filter(function (r) { return !r.hidden && r.score >= 0 && r.name; });
@@ -312,24 +321,28 @@
       return rows.slice(0, limit || 50);
     });
   }
-  /* 3ボード取得 (今日/今週/通算)。どれか失敗したら null */
+  /* 4ボード取得 (今日/今週/今月/通算)。どれか失敗したら null */
   function fetchRankingBoards(limit, now) {
     var todayKey = dayKeyOf(now || new Date());
     var thisWeekKey = weekKeyOf(now || new Date());
+    var thisMonthKey = monthKeyOf(now || new Date());
     var lim = limit || 50;
     return Promise.all([
       fetchRankingPage("dayGain"),
       fetchRankingPage("weekGain"),
+      fetchRankingPage("monthGain"),
       fetchRankingPage("score")
     ]).then(function (r) {
-      if (!r[0] || !r[1] || !r[2]) return null;
+      if (!r[0] || !r[1] || !r[2] || !r[3]) return null;
       var today = r[0].filter(function (x) { return x.dayKey === todayKey && x.dayGain > 0; });
       today.sort(function (a, b) { return b.dayGain - a.dayGain || b.score - a.score; });
       var week = r[1].filter(function (x) { return x.weekKey === thisWeekKey && x.weekGain > 0; });
       week.sort(function (a, b) { return b.weekGain - a.weekGain || b.score - a.score; });
-      var total = r[2].slice();
+      var month = r[2].filter(function (x) { return x.monthKey === thisMonthKey && x.monthGain > 0; });
+      month.sort(function (a, b) { return b.monthGain - a.monthGain || b.score - a.score; });
+      var total = r[3].slice();
       total.sort(function (a, b) { return b.score - a.score || b.conquered - a.conquered; });
-      return { today: today.slice(0, lim), week: week.slice(0, lim), total: total.slice(0, lim) };
+      return { today: today.slice(0, lim), week: week.slice(0, lim), month: month.slice(0, lim), total: total.slice(0, lim) };
     }).catch(function () { return null; });
   }
 
@@ -345,7 +358,7 @@
     rankingConsent: rankingConsent, setRankingConsent: setRankingConsent,
     shortCode: shortCode, submitRanking: submitRanking,
     withdrawRanking: withdrawRanking, fetchRanking: fetchRanking,
-    fetchRankingBoards: fetchRankingBoards, dayKeyOf: dayKeyOf, weekKeyOf: weekKeyOf
+    fetchRankingBoards: fetchRankingBoards, dayKeyOf: dayKeyOf, weekKeyOf: weekKeyOf, monthKeyOf: monthKeyOf
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Stats;
   global.MojiStats = Stats;

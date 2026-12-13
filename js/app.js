@@ -2067,7 +2067,7 @@
       function tab(id, label) {
         return '<button class="rankbtn' + (rankingTab === id ? " on" : "") + '" data-ranktab="' + id + '">' + label + '</button>';
       }
-      return '<section class="panel ranktabs">' + tab("today", "今日の1番") + tab("week", "今週") + tab("total", "通算") + '</section>';
+      return '<section class="panel ranktabs">' + tab("today", "今日の1番") + tab("week", "今週") + tab("month", "今月") + tab("total", "通算") + '</section>';
     }
     function render(boards) {
       rankingBoards = boards;
@@ -2080,6 +2080,7 @@
           body = '<section class="panel"><p>' +
             (rankingTab === "today" ? "今日は まだ だれも ふえてないよ。クエストで モンスターを あつめると ここに のるよ。"
               : rankingTab === "week" ? "今週は まだ だれも ふえてないよ。"
+              : rankingTab === "month" ? "今月は まだ だれも ふえてないよ。"
               : "まだ だれも のってないよ。おうちの人モードで「ランキングに のせる」を ONにすると、きみが 1番目に なれるかも。") +
             '</p></section>';
         } else {
@@ -2089,6 +2090,7 @@
             var mine = myAnonId && r.anonId === myAnonId;
             var val = rankingTab === "today" ? "+" + r.dayGain + "体"
               : rankingTab === "week" ? "+" + r.weekGain + "体"
+              : rankingTab === "month" ? "+" + r.monthGain + "体"
               : r.score + "体";
             return '<div class="rankrow' + (mine ? " mine" : "") + '">' +
               '<span class="rankpos">' + (medals[i] || (i + 1) + "位") + '</span> ' +
