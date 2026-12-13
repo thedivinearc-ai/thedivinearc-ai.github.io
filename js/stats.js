@@ -118,12 +118,59 @@
       formatNumber(counts.adventurers) + "人が ぼうけんしゃに なった";
   }
 
+
+  /* ---------- 遊んだ記録 (playlog, 3.670) ----------
+     おうちの人が同意した端末だけ、クエスト・模試などの終了時に1件ずつ
+     コレクション「mojinokuni_plays」へ記録を送る (名前・日時・級・結果)。
+     同意はセーブとは別の端末単位キーで持ち、既定はOFF。OFFの間は
+     通信自体を行わない。送信失敗 (ルール未許可の403・オフライン等) は
+     握りつぶし、ゲーム本体に影響させない。再送はしない。 */
+  var PLAYLOG_COLLECTION = "mojinokuni_plays";
+  var PLAYLOG_CONSENT_KEY = "mojinokuni-playlog-consent";
+
+  function playLogConsent(store) {
+    try { return !!store && store.getItem(PLAYLOG_CONSENT_KEY) === "1"; }
+    catch (e) { return false; }
+  }
+  function setPlayLogConsent(store, on) {
+    try {
+      if (!store) return false;
+      if (on) store.setItem(PLAYLOG_CONSENT_KEY, "1");
+      else store.removeItem(PLAYLOG_CONSENT_KEY);
+      return true;
+    } catch (e) { return false; }
+  }
+  function intField(n) { return { integerValue: String(Math.max(0, Math.floor(Number(n) || 0))) }; }
+  function recordPlay(store, rec) {
+    if (!playLogConsent(store)) return Promise.resolve(false);
+    var f = fetchFn();
+    if (!f || !rec) return Promise.resolve(false);
+    var fields = {
+      name: { stringValue: String(rec.name || "").slice(0, 50) },
+      mode: { stringValue: String(rec.mode || "quest").slice(0, 30) },
+      grade: intField(rec.grade),
+      at: { timestampValue: new Date().toISOString() },
+      appVersion: { stringValue: String(rec.appVersion || "").slice(0, 20) }
+    };
+    if (typeof rec.correct === "number" && isFinite(rec.correct)) fields.correct = intField(rec.correct);
+    if (typeof rec.total === "number" && isFinite(rec.total)) fields.total = intField(rec.total);
+    if (typeof rec.score === "number" && isFinite(rec.score)) fields.score = intField(rec.score);
+    return f(BASE + "/" + PLAYLOG_COLLECTION, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: fields })
+    }).then(function (res) { return !!(res && res.ok); })
+      .catch(function () { return false; });
+  }
+
   var Stats = {
     PROJECT: PROJECT, COLLECTION: COLLECTION,
     VISIT_SESSION_KEY: VISIT_SESSION_KEY, ADVENTURER_KEY: ADVENTURER_KEY,
     increment: increment, fetchCounts: fetchCounts,
     recordVisit: recordVisit, recordAdventurer: recordAdventurer,
-    boot: boot, formatNumber: formatNumber, formatLine: formatLine
+    boot: boot, formatNumber: formatNumber, formatLine: formatLine,
+    PLAYLOG_COLLECTION: PLAYLOG_COLLECTION, PLAYLOG_CONSENT_KEY: PLAYLOG_CONSENT_KEY,
+    playLogConsent: playLogConsent, setPlayLogConsent: setPlayLogConsent, recordPlay: recordPlay
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Stats;
   global.MojiStats = Stats;

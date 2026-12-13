@@ -138,6 +138,18 @@
       if (window.MojiAnalytics) window.MojiAnalytics.track(name, params);
     } catch (e) { /* 計測の失敗でゲームを止めない */ }
   }
+  /* 遊んだ記録の送信 (3.670)。おうちの人モードで同意した端末だけ送る。
+     同意OFF・未読込・送信失敗のいずれでもゲームには影響しない */
+  function recordPlayLog(mode, grade, correct, total, score) {
+    try {
+      if (window.MojiStats && window.MojiStats.recordPlay) {
+        window.MojiStats.recordPlay(storage, {
+          name: Core.playerName(save), mode: mode, grade: grade,
+          correct: correct, total: total, score: score, appVersion: Core.APP_VERSION
+        });
+      }
+    } catch (e) { /* 記録の失敗でゲームを止めない */ }
+  }
   function shuffle(a) {
     a = a.slice();
     for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; }
@@ -2460,11 +2472,18 @@
       '<p><button class="rankbtn" id="transfer-check">コードを確認する</button></p>' +
       '<div id="transfer-preview"></div>' +
       '<p class="note">コードを入れると、今この端末にあるセーブは上書きされて消えます。コードが壊れている場合は、今のセーブはそのまま残ります。</p></section>';
+    // 遊んだ記録の送信同意 (3.670): 既定OFF。名前が含まれるため親モード限定
+    var playlogOn = !!(window.MojiStats && window.MojiStats.playLogConsent && window.MojiStats.playLogConsent(storage));
+    var playlogHTML = '<section class="panel"><h2>📈 遊んだ記録の送信</h2>' +
+      '<p>クエストや模試を終えたときに、プレイヤー名・日時・級・結果（正解数や得点）をサーバーへ1件ずつ送り、遊んだ人数や時間帯を集計できるようにする設定です。</p>' +
+      '<p>既定では送りません。「送る」にした場合だけ送信します。いつでも止められます。名前が含まれるため、この設定はおうちの人だけが決めてください。</p>' +
+      '<p>現在の設定：<b>' + (playlogOn ? '送る' : '送らない（既定）') + '</b></p>' +
+      '<p><button class="rankbtn" id="playlog-toggle">' + (playlogOn ? '送らないにする' : '送るにする') + '</button></p></section>';
     app.innerHTML = '<h1 class="ptitle">🏠 おうちの人モード</h1>' +
       '<section class="panel"><h2>📊 学習サマリー（' + esc(Core.playerName(save)) + '）</h2>' +
       '<div>Lv.' + lv.level + '（経験値 ' + lv.xp + '）／ 図鑑 ' + sum.defeated + ' / ' + sum.total + ' 体（制覇 ' + sum.conquered + '）／ ' + save.streak.count + '日連続</div>' +
       '<h3>分野別の正解率</h3>' + accHTML + '</section>' +
-      examHTML + reportHTML + examDateHTML + offerHTML + profHTML + premHTML + transferHTML +
+      examHTML + reportHTML + examDateHTML + offerHTML + profHTML + premHTML + transferHTML + playlogHTML +
       '<section class="panel"><h2>🖨 復習プリント</h2><p>最近まちがえた漢字・苦手な漢字を集めた、A4判の復習プリントを作れます。問題のページと答えのページに分かれて印刷されます。</p>' +
       (Core.weakKanjiForPrint(save, today, 10).length
         ? '<button class="rankbtn" data-printsheet="1">復習プリントを作る（苦手な漢字 ' + Core.weakKanjiForPrint(save, today, 10).length + '件）</button>'
@@ -2537,6 +2556,13 @@
         alert("セーブを戻しました（" + a.info.profiles.map(function (p) { return p.name; }).join("、") + "）。ホームに戻ります。");
         viewParent();
       });
+    });
+    var plt = document.getElementById("playlog-toggle");
+    if (plt) plt.addEventListener("click", function () {
+      if (window.MojiStats && window.MojiStats.setPlayLogConsent) {
+        window.MojiStats.setPlayLogConsent(storage, !playlogOn);
+      }
+      viewParent();
     });
     // データの初期化 (3.660, P3-2): 設定画面から移した。確認2段のまま
     var rp = document.getElementById("reset-profile");
@@ -2831,7 +2857,10 @@
   function finishExamFlow() {
     var rec = Core.finishExam(save, today);
     persist();
-    if (rec) trackEvent("exam_finish", { grade: rec.grade, score: rec.total, pass: rec.pass ? 1 : 0 });
+    if (rec) {
+      trackEvent("exam_finish", { grade: rec.grade, score: rec.total, pass: rec.pass ? 1 : 0 });
+      recordPlayLog("exam", rec.grade, null, null, rec.total);
+    }
     viewExamResult(rec);
   }
   function viewExamResult(rec) {
@@ -3127,7 +3156,10 @@
     persist();
     seriousLastRecord = rec;
     seriousSectionMsg = null;
-    if (rec) trackEvent("serious_finish", { kind: rec.kind, grade: rec.grade, score: rec.total, pass: rec.pass ? 1 : 0 });
+    if (rec) {
+      trackEvent("serious_finish", { kind: rec.kind, grade: rec.grade, score: rec.total, pass: rec.pass ? 1 : 0 });
+      recordPlayLog("serious" + (rec.kind ? "_" + rec.kind : ""), rec.grade, null, null, rec.total);
+    }
     viewSeriousResult(rec);
   }
 
@@ -4221,6 +4253,9 @@
       secret_encounter: s.secret ? 1 : 0, secret_defeated: secretDefeated ? 1 : 0,
       shiny_encounter: s.shiny ? 1 : 0, shiny_recorded: shinyNewly.length ? 1 : 0
     });
+    if (s.answers.length > 0) recordPlayLog(
+      s.rush ? "rush" : s.endless ? "endless" : s.hardcore ? "hardcore" : s.boss ? "boss" : "quest",
+      currentKankenGrade(), okCount, s.answers.length, null);
     if (levelAfter > levelBefore) trackEvent("level_up", { level: levelAfter });
     if (res.conquered && res.conquered.length) trackEvent("zukan_conquer", { field: s.field, conquered_count: res.conquered.length });
     var matStr = Object.keys(res.materials).map(function (t) { return t + "素材×" + res.materials[t]; }).join("、");
