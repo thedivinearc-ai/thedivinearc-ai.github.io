@@ -9,7 +9,7 @@
      第3位は 0 に戻す (3.511 → 3.520)／メジャーアップ = 整数部を +1 し小数部は 000 (3.520 → 4.000)。
      フッター表示はこの値を出し、SWキャッシュ名は "mojinokuni-v" + この文字列と一致させること
      (sw.js はこの定数を参照できないため、test_version.js が両者の一致を検証する) */
-  var APP_VERSION = "3.690";
+  var APP_VERSION = "3.700";
   var QUESTIONS_PER_QUEST = 10;
   var LOGIN_STONES = 10;
   var TICKET_MAX = 3;
@@ -205,7 +205,8 @@
       questRotation: { lastKeys: [] }, // クエスト出題ローテーション (3.600): 前回のクエストで出た問題のキー一覧。次回の出題で後回しにするためだけの記録で、学習データ (SRS・図鑑・報酬) には影響しない。旧セーブは normalizeProfile が補完
       rushClears: {}, // 下の級ラッシュの級バンド制覇記録 (学年 -> 日付。3.611)。旧セーブは loadSave が補完
       rushBest: 0, // 下の級ラッシュ連続モードの自己ベスト (最大連続正解。3.611)。旧セーブは loadSave が補完
-      introSeen: false // はじめの一歩 (3.660): 初回案内を一度でも見たか。旧セーブは normalizeProfile が補完
+      introSeen: false, // はじめの一歩 (3.660): 初回案内を一度でも見たか。旧セーブは normalizeProfile が補完
+      deferredWrites: [] // 書き取り保留 (外出先で紙が無いとき用): [{qid,question,answer,reading,kanjis,date}]。×記録にはしない。旧セーブは normalizeProfile が補完
     };
   }
   /* ---------- マルチプロフィール対応のセーブ読み書き ----------
@@ -239,6 +240,7 @@
       if (!Array.isArray(p.streak.ticketUsed)) p.streak.ticketUsed = [];
     }
     if (p.wallet && (!p.wallet.materials || typeof p.wallet.materials !== "object")) p.wallet.materials = {};
+    if (!Array.isArray(p.deferredWrites)) p.deferredWrites = [];
     if (p.serious && (!p.serious.tickets || typeof p.serious.tickets !== "object")) p.serious.tickets = d.serious.tickets;
     // today.grade は級セレクター追加前の旧セーブには無い。旧セーブは全て六級で遊ばれていたので 6 で補完する
     if (p.today && p.today.grade === undefined) p.today.grade = 6;
@@ -886,6 +888,26 @@
       return da < db ? -1 : da > db ? 1 : 0;
     });
     return out.slice(0, PAPER_LIST_MAX);
+  }
+
+  /* ---------- 書き取り保留 (あとで書く) ----------
+     外出先で紙が無いとき、書き取り問題を×にせず保留リストへ回す。
+     保留は学習記録 (SRS・図鑑・正誤) に一切影響しない。家で紙に書いて消すだけ。 */
+  function deferWrite(save, q, date) {
+    if (!Array.isArray(save.deferredWrites)) save.deferredWrites = [];
+    var exists = save.deferredWrites.some(function (d) { return d.qid === q.id; });
+    if (!exists) {
+      save.deferredWrites.push({
+        qid: q.id, question: q.question, answer: q.answerKanji || q.answer,
+        reading: q.reading || "", kanjis: (q.targetKanji || []).slice(), date: date
+      });
+    }
+    return save.deferredWrites.length;
+  }
+  function doneDeferred(save, qid) {
+    if (!Array.isArray(save.deferredWrites)) return 0;
+    save.deferredWrites = save.deferredWrites.filter(function (d) { return d.qid !== qid; });
+    return save.deferredWrites.length;
   }
 
   /* ---------- 印刷プリント用の苦手漢字 (3.540) ----------
@@ -2281,7 +2303,7 @@
     recordAnswer: recordAnswer, applyQuestResult: applyQuestResult,
     markStudied: markStudied, loginBonus: loginBonus, giveTicket: giveTicket,
     dueMonsters: dueMonsters, reviewTargetCount: reviewTargetCount, fieldAccuracy: fieldAccuracy, zukanSummary: zukanSummary,
-    PAPER_WRITE_TIMES: PAPER_WRITE_TIMES, PAPER_LIST_MAX: PAPER_LIST_MAX, paperList: paperList,
+    PAPER_WRITE_TIMES: PAPER_WRITE_TIMES, PAPER_LIST_MAX: PAPER_LIST_MAX, paperList: paperList, deferWrite: deferWrite, doneDeferred: doneDeferred,
     todayAnswerCount: todayAnswerCount,
     weakKanjiForPrint: weakKanjiForPrint,
     FORGE_MAX_LEVEL: FORGE_MAX_LEVEL, FORGE_CRAFT_MATERIALS: FORGE_CRAFT_MATERIALS,

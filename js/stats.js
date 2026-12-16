@@ -346,6 +346,156 @@
     }).catch(function () { return null; });
   }
 
+
+  /* ---------- 規約同意とクラウドバックアップ ----------
+     基本はローカルセーブ。なんかあったとき用に、おうちの人が規約に同意し
+     暗証番号 (PIN) を設定した端末だけ、セーブを暗号化してサーバーへ
+     バックアップする。ドキュメントID=匿名ID。中身は PIN から作る鍵で
+     AES-GCM 暗号化するので、サーバー側に名前・進捗の平文は置かない。
+     復旧は ID + PIN。PIN を忘れると復旧できない (その旨を画面に明記)。
+     同意すると遊んだ記録の送信とランキング掲載も有効になる (同意の一本化)。
+     失敗は握りつぶし、ゲーム本体に影響させない。 */
+  var TERMS_KEY = "mojinokuni-terms";
+  var TERMS_VERSION = 1;
+  var CLOUD_COLLECTION = "mojinokuni_saves";
+  var CLOUD_PIN_KEY = "mojinokuni-cloud-pin";
+  var CLOUD_LAST_KEY = "mojinokuni-cloud-last";
+
+  function termsState(store) {
+    try {
+      var v = JSON.parse(store.getItem(TERMS_KEY) || "null");
+      if (v && typeof v.agreed === "boolean") return v;
+    } catch (e) {}
+    return null;
+  }
+  function setTerms(store, agreed) {
+    try {
+      store.setItem(TERMS_KEY, JSON.stringify({ v: TERMS_VERSION, agreed: !!agreed, at: new Date().toISOString() }));
+      if (agreed) { setPlayLogConsent(store, true); setRankingConsent(store, true); }
+      return true;
+    } catch (e) { return false; }
+  }
+  function cloudPin(store) {
+    try { return store.getItem(CLOUD_PIN_KEY) || ""; } catch (e) { return ""; }
+  }
+  function setCloudPin(store, pin) {
+    try {
+      if (pin) store.setItem(CLOUD_PIN_KEY, String(pin));
+      else store.removeItem(CLOUD_PIN_KEY);
+      return true;
+    } catch (e) { return false; }
+  }
+  function subtle() {
+    try { return (global.crypto && global.crypto.subtle) ? global.crypto.subtle : null; } catch (e) { return null; }
+  }
+  function b64encode(buf) {
+    var bytes = new Uint8Array(buf), bin = "";
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return global.btoa(bin);
+  }
+  function b64decode(str) {
+    var bin = global.atob(str), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+  function deriveKey(pin, anonId) {
+    var sc = subtle();
+    if (!sc) return Promise.reject(new Error("no subtle"));
+    var enc = new global.TextEncoder();
+    return sc.importKey("raw", enc.encode(String(pin)), "PBKDF2", false, ["deriveKey"]).then(function (base) {
+      return sc.deriveKey(
+        { name: "PBKDF2", salt: enc.encode("mojinokuni:" + anonId), iterations: 100000, hash: "SHA-256" },
+        base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    });
+  }
+  function encryptSave(pin, anonId, json) {
+    var sc = subtle();
+    if (!sc) return Promise.reject(new Error("no subtle"));
+    var iv = global.crypto.getRandomValues(new Uint8Array(12));
+    return deriveKey(pin, anonId).then(function (key) {
+      return sc.encrypt({ name: "AES-GCM", iv: iv }, key, new global.TextEncoder().encode(json));
+    }).then(function (buf) {
+      return { iv: b64encode(iv.buffer), data: b64encode(buf) };
+    });
+  }
+  function decryptSave(pin, anonId, ivB64, dataB64) {
+    var sc = subtle();
+    if (!sc) return Promise.reject(new Error("no subtle"));
+    return deriveKey(pin, anonId).then(function (key) {
+      return sc.decrypt({ name: "AES-GCM", iv: b64decode(ivB64) }, key, b64decode(dataB64));
+    }).then(function (buf) {
+      return new global.TextDecoder().decode(buf);
+    });
+  }
+  function cloudDocUrl(anonId) {
+    return BASE + "/" + CLOUD_COLLECTION + "/" + encodeURIComponent(anonId);
+  }
+  /* バックアップ送信。規約同意 + PIN 設定済みの端末だけ。前回と同じ中身なら送らない */
+  function backupSave(store, anonId, saveJson, appVersion) {
+    var t = termsState(store);
+    if (!t || !t.agreed) return Promise.resolve(false);
+    var pin = cloudPin(store);
+    var f = fetchFn();
+    if (!f || !pin || !anonId || !saveJson) return Promise.resolve(false);
+    var hash = 0;
+    for (var i = 0; i < saveJson.length; i++) { hash = ((hash << 5) - hash + saveJson.charCodeAt(i)) | 0; }
+    var mark = anonId + ":" + saveJson.length + ":" + hash;
+    try { if (store.getItem(CLOUD_LAST_KEY) === mark) return Promise.resolve(false); } catch (e) {}
+    return encryptSave(pin, anonId, saveJson).then(function (enc) {
+      var fields = {
+        iv: { stringValue: enc.iv },
+        data: { stringValue: enc.data },
+        updatedAt: { timestampValue: new Date().toISOString() },
+        appVersion: { stringValue: String(appVersion || "").slice(0, 20) }
+      };
+      return f(cloudDocUrl(anonId), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fields: fields })
+      });
+    }).then(function (res) {
+      if (res && res.ok) {
+        try { store.setItem(CLOUD_LAST_KEY, mark); } catch (e) {}
+        return true;
+      }
+      return false;
+    }).catch(function () { return false; });
+  }
+  /* 復旧: ID + PIN でセーブJSON文字列を取り戻す。失敗・PIN違いは null */
+  function restoreSave(anonId, pin) {
+    var f = fetchFn();
+    if (!f || !anonId || !pin) return Promise.resolve(null);
+    return f(cloudDocUrl(anonId), { method: "GET" }).then(function (res) {
+      if (!res || !res.ok) return null;
+      return res.json();
+    }).then(function (doc) {
+      if (!doc || !doc.fields || !doc.fields.data || !doc.fields.iv) return null;
+      return decryptSave(pin, anonId, doc.fields.iv.stringValue, doc.fields.data.stringValue);
+    }).catch(function () { return null; });
+  }
+  /* バックアップ削除: 空データで上書きする (delete はルールで不許可) */
+  function deleteCloudSave(store, anonId) {
+    var f = fetchFn();
+    if (!f || !anonId) return Promise.resolve(false);
+    var fields = {
+      iv: { stringValue: "" },
+      data: { stringValue: "" },
+      updatedAt: { timestampValue: new Date().toISOString() },
+      appVersion: { stringValue: "" }
+    };
+    return f(cloudDocUrl(anonId), {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: fields })
+    }).then(function (res) {
+      if (res && res.ok) {
+        try { store.removeItem(CLOUD_LAST_KEY); } catch (e) {}
+        return true;
+      }
+      return false;
+    }).catch(function () { return false; });
+  }
+
   var Stats = {
     PROJECT: PROJECT, COLLECTION: COLLECTION,
     VISIT_SESSION_KEY: VISIT_SESSION_KEY, ADVENTURER_KEY: ADVENTURER_KEY,
@@ -358,7 +508,11 @@
     rankingConsent: rankingConsent, setRankingConsent: setRankingConsent,
     shortCode: shortCode, submitRanking: submitRanking,
     withdrawRanking: withdrawRanking, fetchRanking: fetchRanking,
-    fetchRankingBoards: fetchRankingBoards, dayKeyOf: dayKeyOf, weekKeyOf: weekKeyOf, monthKeyOf: monthKeyOf
+    fetchRankingBoards: fetchRankingBoards, dayKeyOf: dayKeyOf, weekKeyOf: weekKeyOf, monthKeyOf: monthKeyOf,
+    TERMS_KEY: TERMS_KEY, termsState: termsState, setTerms: setTerms,
+    CLOUD_COLLECTION: CLOUD_COLLECTION, cloudPin: cloudPin, setCloudPin: setCloudPin,
+    encryptSave: encryptSave, decryptSave: decryptSave,
+    backupSave: backupSave, restoreSave: restoreSave, deleteCloudSave: deleteCloudSave
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Stats;
   global.MojiStats = Stats;

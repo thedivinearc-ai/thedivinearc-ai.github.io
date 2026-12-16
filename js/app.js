@@ -150,6 +150,12 @@
           name: Core.playerName(save), anonId: anonId, mode: mode, grade: grade,
           correct: correct, total: total, score: score, appVersion: Core.APP_VERSION
         });
+        /* クラウドバックアップ (なんかあったとき用)。規約同意+PIN設定済みの
+           端末だけ、暗号化して送る。基本はローカルセーブが正 */
+        if (window.MojiStats.backupSave) {
+          persist();
+          window.MojiStats.backupSave(storage, anonId, storage.getItem(Core.SAVE_KEY) || "", Core.APP_VERSION);
+        }
       }
     } catch (e) { /* 記録の失敗でゲームを止めない */ }
   }
@@ -1407,6 +1413,37 @@
   /* トップ画面 (最初の画面)。初回は名前入力＋2入口、プロフィールがある端末では
      名前入力は出さず、2入口がそのままモード切替として働く。
      冒険モードのホーム／お受験モード入口の「トップへ もどる」(data-gotop) の戻り先でもある */
+  /* 規約同意 (おうちの人向け)。初回だけ出す。同意すると遊んだ記録・
+     ランキング・クラウドバックアップ (PIN設定時) が有効になる。
+     同意しなくても端末内だけで遊べる (復旧はできない) */
+  function viewTerms(loginGot) {
+    app.innerHTML = '<h1 class="ptitle">🏠 おうちの人へ</h1>' +
+      '<section class="panel"><h2>利用規約・プライバシーについて</h2>' +
+      '<p>「もじのくに」は、進み具合（セーブデータ）を基本この端末の中に保存します。</p>' +
+      '<p>同意いただくと、次のことができるようになります。</p>' +
+      '<ul><li>遊んだ記録（プレイヤー名・日時・級・結果）の送信と集計</li>' +
+      '<li>ランキングへの名前とモンスター数の掲載</li>' +
+      '<li>セーブデータのクラウドバックアップ（暗証番号で暗号化して保存します。端末が壊れた・買い替えたときに、IDと暗証番号で復旧できます）</li></ul>' +
+      '<p>集めた情報は、復旧・集計・アプリ改善のためだけに使い、第三者へ売ったり渡したりしません。バックアップの中身は暗証番号で暗号化されるため、運営側でも中身は読めません。暗証番号を忘れると復旧できませんので、メモしておいてください。</p>' +
+      '<p>同意しなくても、端末内だけでそのまま遊べます。ただし端末のデータが消えた場合、進み具合は復旧できません。設定はあとからおうちの人モードでいつでも変えられます。</p>' +
+      '<p>クラウドバックアップ用の暗証番号（数字4〜8桁。あとからでも設定できます）<br>' +
+      '<input id="terms-pin" inputmode="numeric" autocomplete="off" maxlength="8" style="font-size:1.2em;width:10em" placeholder="例：1234"></p>' +
+      '<p><button class="bigbtn" id="terms-agree">同意して始める</button></p>' +
+      '<p><button class="rankbtn" id="terms-decline">同意しないで遊ぶ（端末内のみ）</button></p></section>';
+    document.getElementById("terms-agree").addEventListener("click", function () {
+      var pin = (document.getElementById("terms-pin").value || "").trim();
+      if (pin && !/^[0-9]{4,8}$/.test(pin)) { alert("暗証番号は数字4〜8桁で入力してください（空欄でも始められます）"); return; }
+      if (window.MojiStats) {
+        window.MojiStats.setTerms(storage, true);
+        if (pin) window.MojiStats.setCloudPin(storage, pin);
+      }
+      if (save.player && save.player.nameSet) viewHome(loginGot); else viewName(loginGot);
+    });
+    document.getElementById("terms-decline").addEventListener("click", function () {
+      if (window.MojiStats) window.MojiStats.setTerms(storage, false);
+      if (save.player && save.player.nameSet) viewHome(loginGot); else viewName(loginGot);
+    });
+  }
   function viewName(loginGot) {
     pendingLoginGot = loginGot || 0;
     var head = '<header class="hero" data-band="' + currentBand() + '"><h1>もじのくに</h1>' +
@@ -2194,6 +2231,31 @@
       '</section>' + nav("zukan");
   }
 
+  function deferredHTML() {
+    var list = (save.deferredWrites || []);
+    if (!list.length) return "";
+    return '<h3>📝 あとで書くリスト（' + list.length + '問）</h3>' +
+      '<p class="note">外で保留した書き取りだよ。紙に書いてから答え合わせしてね。</p>' +
+      list.map(function (d) {
+        return '<div class="paperitem"><div class="paperinfo"><div class="paperread">' + esc(d.question) + '</div>' +
+          '<div class="paperdo">読み：' + esc(d.reading) + '　<span data-deferred-answer="' + esc(d.qid) + '" hidden>答え：' + esc(d.answer) + '</span></div>' +
+          '<button class="rankbtn" data-deferred-reveal="' + esc(d.qid) + '">答え合わせ</button> ' +
+          '<button class="rankbtn" data-deferred-done="' + esc(d.qid) + '">書いた！</button></div></div>';
+      }).join("");
+  }
+  function bindDeferred() {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-deferred-reveal]"), function (b) {
+      b.addEventListener("click", function () {
+        var el = document.querySelector('[data-deferred-answer="' + b.getAttribute("data-deferred-reveal") + '"]');
+        if (el) el.hidden = false;
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-deferred-done]"), function (b) {
+      b.addEventListener("click", function () {
+        Core.doneDeferred(save, b.getAttribute("data-deferred-done")); persist(); viewReview();
+      });
+    });
+  }
   function viewReview() {
     var due = Core.dueMonsters(save, today);
     var hasTargets = Core.reviewTargetCount(save) > 0; // 出会ったモンスターがいるか (初回は false)
@@ -2223,8 +2285,9 @@
     app.innerHTML = '<h1 class="ptitle">ふくしゅう</h1>' +
       '<section class="panel"><h2>再登場モンスター（' + due.length + '体）</h2>' + dueHTML +
       (due.length ? '<button class="bigbtn" data-review="1">ふくしゅうクエストへ（10問）</button>' : '') + '</section>' +
-      '<section class="panel paper-panel"><h2>紙に書くリスト（' + paper.length + '字）</h2>' + paperHTML + '</section>' +
+      '<section class="panel paper-panel"><h2>紙に書くリスト（' + paper.length + '字）</h2>' + paperHTML + deferredHTML() + '</section>' +
       '<section class="panel"><h2>これからの再登場</h2><p class="note">日にちを あけて もう一度 出てくる 漢字だよ。思い出せたら 制覇に 近づくよ</p>' + (upcoming.length ? upcoming.slice(0, 30).map(function (u) { return '<span class="duechip small">' + esc(u.kanji) + '（' + u.due + '）</span>'; }).join("") : '<p>' + (hasTargets ? '予定はないよ。' : '予定は まだないよ。') + '</p>') + '</section>' + nav("review");
+    bindDeferred();
   }
 
   /* ================= プロトタイプ3: ガチャ画面 ================= */
@@ -2578,6 +2641,24 @@
       '<p>既定では載せません。「載せる」にした場合だけ、名前・モンスター数・級が送信されます。いつでも止められ、止めると一覧から消えます。名前が公開されるため、この設定はおうちの人だけが決めてください。</p>' +
       '<p>現在の設定：<b>' + (rankingOn ? '載せる' : '載せない（既定）') + '</b></p>' +
       '<p><button class="rankbtn" id="ranking-toggle">' + (rankingOn ? '載せないにする' : '載せるにする') + '</button></p></section>';
+    // クラウドバックアップ (なんかあったとき用): 基本ローカル、同意+PINで暗号化バックアップ
+    var termsNow = (window.MojiStats && window.MojiStats.termsState) ? window.MojiStats.termsState(storage) : null;
+    var cloudId = (typeof save.anonId === "string" && save.anonId) ? save.anonId : "";
+    var cloudPinSet = !!(window.MojiStats && window.MojiStats.cloudPin && window.MojiStats.cloudPin(storage));
+    var cloudHTML = '<section class="panel"><h2>☁️ クラウドバックアップ</h2>' +
+      '<p>進み具合は基本この端末に保存されます。規約に同意し暗証番号を設定すると、クエスト終了のたびに暗号化したバックアップをサーバーへ送ります。端末が壊れた・買い替えたときは、IDと暗証番号で復旧できます。</p>' +
+      '<p>規約の同意：<b>' + (termsNow ? (termsNow.agreed ? '同意済み' : '同意しない（端末内のみ）') : '未確認') + '</b>' +
+      (termsNow && termsNow.agreed ? '' : ' <button class="rankbtn" id="cloud-agree">同意する</button>') + '</p>' +
+      '<p>このプレイヤーのID：<code>' + esc(cloudId || '（まだ発行されていません。1回遊ぶと発行されます）') + '</code></p>' +
+      '<p>暗証番号：<b>' + (cloudPinSet ? '設定済み' : '未設定') + '</b>（忘れると復旧できません。メモしておいてください）</p>' +
+      '<p><input id="cloud-pin-in" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="数字4〜8桁" style="width:10em"> ' +
+      '<button class="rankbtn" id="cloud-pin-set">暗証番号を設定する</button></p>' +
+      '<h3>バックアップから復旧する</h3>' +
+      '<p>ID <input id="cloud-restore-id" autocomplete="off" style="width:16em" placeholder="復旧したいID"></p>' +
+      '<p>暗証番号 <input id="cloud-restore-pin" inputmode="numeric" autocomplete="off" maxlength="8" style="width:10em"> ' +
+      '<button class="rankbtn" id="cloud-restore">復旧する</button></p>' +
+      '<p class="note">復旧すると、今この端末にあるセーブは上書きされて消えます。</p>' +
+      '<p><button class="dangerbtn" id="cloud-delete">サーバーのバックアップを消す</button></p></section>';
     var inviteHTML = '<section class="panel"><h2>🎁 Muse 招待コード</h2>' +
       '<p>このアプリを作っているAI「Muse」の招待コードです。コードをコピーして、Museの登録画面で入力すると使えます。</p>' +
       ["WXIZEJ", "5PX8WJ", "XDFPYY"].map(function (c) {
@@ -2587,7 +2668,7 @@
       '<section class="panel"><h2>📊 学習サマリー（' + esc(Core.playerName(save)) + '）</h2>' +
       '<div>Lv.' + lv.level + '（経験値 ' + lv.xp + '）／ 図鑑 ' + sum.defeated + ' / ' + sum.total + ' 体（制覇 ' + sum.conquered + '）／ ' + save.streak.count + '日連続</div>' +
       '<h3>分野別の正解率</h3>' + accHTML + '</section>' +
-      examHTML + reportHTML + examDateHTML + offerHTML + profHTML + premHTML + transferHTML + playlogHTML + rankingHTML + inviteHTML +
+      examHTML + reportHTML + examDateHTML + offerHTML + profHTML + premHTML + transferHTML + cloudHTML + playlogHTML + rankingHTML + inviteHTML +
       '<section class="panel"><h2>🖨 復習プリント</h2><p>最近まちがえた漢字・苦手な漢字を集めた、A4判の復習プリントを作れます。問題のページと答えのページに分かれて印刷されます。</p>' +
       (Core.weakKanjiForPrint(save, today, 10).length
         ? '<button class="rankbtn" data-printsheet="1">復習プリントを作る（苦手な漢字 ' + Core.weakKanjiForPrint(save, today, 10).length + '件）</button>'
@@ -2667,6 +2748,52 @@
         window.MojiStats.setPlayLogConsent(storage, !playlogOn);
       }
       viewParent();
+    });
+    var cag = document.getElementById("cloud-agree");
+    if (cag) cag.addEventListener("click", function () {
+      if (window.MojiStats) window.MojiStats.setTerms(storage, true);
+      viewParent();
+    });
+    var cps = document.getElementById("cloud-pin-set");
+    if (cps) cps.addEventListener("click", function () {
+      var pin = (document.getElementById("cloud-pin-in").value || "").trim();
+      if (!/^[0-9]{4,8}$/.test(pin)) { alert("暗証番号は数字4〜8桁で入力してください"); return; }
+      if (window.MojiStats) {
+        window.MojiStats.setCloudPin(storage, pin);
+        var aid = Core.ensureAnonId ? Core.ensureAnonId(save) : "";
+        persist();
+        window.MojiStats.backupSave(storage, aid, storage.getItem(Core.SAVE_KEY) || "", Core.APP_VERSION).then(function (ok) {
+          alert(ok ? "暗証番号を設定し、バックアップを送りました" : "暗証番号を設定しました（バックアップ送信は次回クエスト終了時に行われます）");
+          viewParent();
+        });
+      }
+    });
+    var crt = document.getElementById("cloud-restore");
+    if (crt) crt.addEventListener("click", function () {
+      var rid = (document.getElementById("cloud-restore-id").value || "").trim();
+      var rpin = (document.getElementById("cloud-restore-pin").value || "").trim();
+      if (!rid || !rpin || !window.MojiStats) { alert("IDと暗証番号を入力してください"); return; }
+      window.MojiStats.restoreSave(rid, rpin).then(function (json) {
+        if (!json) { alert("復旧できませんでした。IDと暗証番号を確認してください（今のセーブはそのまま残っています）"); return; }
+        var parsed = null;
+        try { parsed = JSON.parse(json); } catch (e) { parsed = null; }
+        if (!parsed || (!parsed.profiles && !parsed.player)) { alert("バックアップの中身が壊れていました（今のセーブはそのまま残っています）"); return; }
+        if (!confirm("今この端末にあるセーブを上書きして復旧します。よろしいですか？")) return;
+        storage.setItem(Core.SAVE_KEY, json);
+        save = Core.loadSave(storage);
+        alert("復旧しました。ホームに戻ります。");
+        viewHome(0);
+      });
+    });
+    var cdel = document.getElementById("cloud-delete");
+    if (cdel) cdel.addEventListener("click", function () {
+      var aid = (typeof save.anonId === "string" && save.anonId) ? save.anonId : "";
+      if (!aid || !window.MojiStats) { alert("IDがまだ発行されていません"); return; }
+      if (!confirm("サーバーのバックアップを消します。端末内のセーブは消えません。よろしいですか？")) return;
+      window.MojiStats.deleteCloudSave(storage, aid).then(function (ok) {
+        alert(ok ? "バックアップを消しました" : "消せませんでした（通信を確認してください）");
+        viewParent();
+      });
     });
     var rkt = document.getElementById("ranking-toggle");
     if (rkt) rkt.addEventListener("click", function () {
@@ -4083,11 +4210,20 @@
       '<p class="qfield">' + esc(q.field) + ' の問題</p>';
     if (q.type === "write") {
       if (session.phase === "ask") {
+        var canDefer = !session.endless && !session.hardcore && !session.rush && !session.secret;
         app.innerHTML = head + '<section class="panel play"><p class="qtext">' + esc(q.question) + '</p>' +
           '<p class="qhint">（　）の中を、紙やノートに書いてみよう。</p>' +
           '<button class="bigbtn" id="wrote">書けた！答え合わせ</button>' +
+          (canDefer ? '<button class="rankbtn" id="defer">📝 あとで書く（紙がないとき）</button>' : '') +
           '<button class="rankbtn" id="quit">やめる</button></section>';
         document.getElementById("wrote").addEventListener("click", function () { session.phase = "score"; viewPlay(); });
+        var deferBtn = document.getElementById("defer");
+        if (deferBtn) deferBtn.addEventListener("click", function () {
+          Core.deferWrite(save, q, today); persist();
+          session.idx += 1; session.phase = "ask"; session.picked = null; session.shuffledChoices = null;
+          session.battleFx = null; session.pendingResult = null;
+          if (session.idx >= session.questions.length) finishQuest(); else viewPlay();
+        });
         document.getElementById("quit").addEventListener("click", function () { session = null; viewHome(0); });
       } else if (session.phase === "judged") {
         // 自己採点の直後: お手本を見ながら討伐演出 (ダメージ/コンボ/討伐) を見せてから次へ
@@ -4911,7 +5047,9 @@
   ensureTodayQuests();
   checkUpdateNotice(); // 版数が変わっていたら、ホームで「新しくなったよ」を1回出す
   applyThemeBand(); // 選択級の帯のテーマで開始する (名前入力画面は級未選択だが、帯は保存済み級から導出され小学生帯=子猫が既定)
-  if (save.player && save.player.nameSet) viewHome(loginGot);
+  var terms = (window.MojiStats && window.MojiStats.termsState) ? window.MojiStats.termsState(storage) : { agreed: false };
+  if (!terms && !(save.player && save.player.nameSet)) viewTerms(loginGot); // 新規プレイヤーは規約同意 (おうちの人向け) から。既存プレイヤーは親モードで同意できる
+  else if (save.player && save.player.nameSet) viewHome(loginGot);
   else viewName(loginGot); // 初回は名前入力から
   // 管理者設定ページへの隠し入口 (URLパラメータ ?admin=1)。通常の画面からは見えない
   try {
