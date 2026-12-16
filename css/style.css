@@ -395,6 +395,10 @@ button.bigbtn:disabled { opacity: 0.45; }
 .examfscore { white-space: nowrap; }
 .sitefooter span { cursor: default; }
 
+/* ===== 直前モード (本番前の重点周回) ===== */
+.finalpanel { border: 2px solid #f2a03d; background: #fff8ee; }
+.finalpanel h2 { color: #b85c00; }
+
 /* ===== マネタイズ第2波: シリアスモード (紙ノート風) ===== */
 .serious-wrap { max-width: 640px; margin: 0 auto; }
 .serious-panel {

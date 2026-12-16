@@ -496,6 +496,113 @@
     }).catch(function () { return false; });
   }
 
+  /* ---------- 週次レポート送信先 ----------
+     学習の週次レポートを本人・両親の最大3アドレスへ送るための設定。
+     アドレスは個人情報なので、セーブ本体には入れず端末ローカルの
+     専用キーにだけ保存する (引き継ぎコードにも含まれない)。
+     ここでは通信を一切しない。実際の送信はサーバー側の仕組みが
+     できてからで、その際も規約同意済み＋明示の登録操作をした
+     端末だけが対象になる想定 (設計メモ research/weekly_report_design_2026-12-17.md)。
+     GA4・ランキング・遊んだ記録へアドレスを送ることは絶対にしない。 */
+  var WEEKLY_REPORT_KEY = "mojinokuni-weekly-report";
+  var WEEKLY_REPORT_ROLES = ["self", "parent1", "parent2"];
+
+  /* メール形式チェック。完全なRFC準拠ではなく、打ち間違いを止める実用範囲。
+     空白・連続ドット・ドメインにドットなし等を弾く。日本語ドメインは
+     punycode (xn--…) 表記のみ受け付ける */
+  function validEmail(email) {
+    if (typeof email !== "string") return false;
+    var e = email.trim();
+    if (!e || e.length > 254) return false;
+    if (/[\s<>()\[\]\\,;:"']/.test(e)) return false;
+    var parts = e.split("@");
+    if (parts.length !== 2) return false;
+    var local = parts[0], domain = parts[1];
+    if (!local || local.length > 64) return false;
+    if (local.charAt(0) === "." || local.charAt(local.length - 1) === ".") return false;
+    if (local.indexOf("..") >= 0 || domain.indexOf("..") >= 0) return false;
+    if (!/^[A-Za-z0-9.!#$%&'*+\-/=?^_`{|}~]+$/.test(local)) return false;
+    var labels = domain.split(".");
+    if (labels.length < 2) return false;
+    for (var i = 0; i < labels.length; i++) {
+      if (!/^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$/.test(labels[i])) return false;
+    }
+    if (!/^[A-Za-z]{2,}$/.test(labels[labels.length - 1])) return false;
+    return true;
+  }
+  function emptyWeeklyRecipients() { return { self: "", parent1: "", parent2: "" }; }
+  /* 保存値を読む。壊れていても空設定として扱い、例外を出さない */
+  function weeklyRecipients(store) {
+    var out = emptyWeeklyRecipients();
+    try {
+      var v = JSON.parse(store.getItem(WEEKLY_REPORT_KEY) || "null");
+      if (v && v.recipients) {
+        WEEKLY_REPORT_ROLES.forEach(function (role) {
+          var e = v.recipients[role];
+          if (typeof e === "string" && validEmail(e)) out[role] = e.trim();
+        });
+      }
+    } catch (e) {}
+    return out;
+  }
+  function saveWeeklyRecipients(store, recipients) {
+    try {
+      store.setItem(WEEKLY_REPORT_KEY, JSON.stringify({
+        v: 1, recipients: recipients, updatedAt: new Date().toISOString()
+      }));
+      return true;
+    } catch (e) { return false; }
+  }
+  /* 1件保存。空文字はその枠の削除として扱う。
+     別枠と重複するアドレスは受け付けない (同じ人に2通送らないため) */
+  function setWeeklyRecipient(store, role, email) {
+    if (WEEKLY_REPORT_ROLES.indexOf(role) < 0) return { ok: false, error: "送信先の種類が正しくありません" };
+    var e = typeof email === "string" ? email.trim() : "";
+    var cur = weeklyRecipients(store);
+    if (!e) {
+      cur[role] = "";
+      return saveWeeklyRecipients(store, cur) ? { ok: true, recipients: cur } : { ok: false, error: "保存できませんでした" };
+    }
+    if (!validEmail(e)) return { ok: false, error: "メールアドレスの形式を確認してください" };
+    for (var i = 0; i < WEEKLY_REPORT_ROLES.length; i++) {
+      var other = WEEKLY_REPORT_ROLES[i];
+      if (other !== role && cur[other] && cur[other].toLowerCase() === e.toLowerCase()) {
+        return { ok: false, error: "同じアドレスが別の送信先に登録されています" };
+      }
+    }
+    cur[role] = e;
+    return saveWeeklyRecipients(store, cur) ? { ok: true, recipients: cur } : { ok: false, error: "保存できませんでした" };
+  }
+  function clearWeeklyRecipient(store, role) { return setWeeklyRecipient(store, role, ""); }
+  function clearWeeklyRecipients(store) {
+    try { store.removeItem(WEEKLY_REPORT_KEY); return true; } catch (e) { return false; }
+  }
+  function weeklyRecipientList(store) {
+    var r = weeklyRecipients(store);
+    return WEEKLY_REPORT_ROLES.map(function (role) { return r[role]; }).filter(function (e) { return !!e; });
+  }
+  /* レポート本文の組み立て (送信側が使う想定の純粋関数)。
+     アドレスは本文に入れない。数字は呼び出し側が実測値だけを渡すこと */
+  function buildWeeklyReportText(data) {
+    data = data || {};
+    var lines = [];
+    lines.push("もじのくに 週次レポート" + (data.playerName ? "（" + data.playerName + "さん）" : ""));
+    if (data.weekLabel) lines.push("対象期間：" + data.weekLabel);
+    if (typeof data.sessions === "number") lines.push("学習回数：" + data.sessions + "回");
+    if (typeof data.total === "number" && typeof data.correct === "number") {
+      var rate = data.total > 0 ? Math.round(data.correct / data.total * 100) : 0;
+      lines.push("解答数：" + data.total + "問／正解：" + data.correct + "問（正解率 " + rate + "%）");
+    }
+    if (Array.isArray(data.weakFields) && data.weakFields.length) {
+      lines.push("苦手かも知れない分野：" + data.weakFields.join("、"));
+    }
+    if (typeof data.streak === "number") lines.push("連続学習：" + data.streak + "日");
+    lines.push("");
+    lines.push("※このレポートは、おうちの人モードで登録された送信先へお送りしています。");
+    lines.push("※配信の停止・送信先の変更は、おうちの人モードからいつでもできます。");
+    return lines.join("\n");
+  }
+
   var Stats = {
     PROJECT: PROJECT, COLLECTION: COLLECTION,
     VISIT_SESSION_KEY: VISIT_SESSION_KEY, ADVENTURER_KEY: ADVENTURER_KEY,
@@ -512,7 +619,12 @@
     TERMS_KEY: TERMS_KEY, termsState: termsState, setTerms: setTerms,
     CLOUD_COLLECTION: CLOUD_COLLECTION, cloudPin: cloudPin, setCloudPin: setCloudPin,
     encryptSave: encryptSave, decryptSave: decryptSave,
-    backupSave: backupSave, restoreSave: restoreSave, deleteCloudSave: deleteCloudSave
+    backupSave: backupSave, restoreSave: restoreSave, deleteCloudSave: deleteCloudSave,
+    WEEKLY_REPORT_KEY: WEEKLY_REPORT_KEY, WEEKLY_REPORT_ROLES: WEEKLY_REPORT_ROLES,
+    validEmail: validEmail, weeklyRecipients: weeklyRecipients,
+    setWeeklyRecipient: setWeeklyRecipient, clearWeeklyRecipient: clearWeeklyRecipient,
+    clearWeeklyRecipients: clearWeeklyRecipients, weeklyRecipientList: weeklyRecipientList,
+    buildWeeklyReportText: buildWeeklyReportText
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Stats;
   global.MojiStats = Stats;

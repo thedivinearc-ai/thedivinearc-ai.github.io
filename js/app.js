@@ -1729,6 +1729,7 @@
       '<section class="panel"><h2>今日のクエスト</h2>' + tq +
       '<p class="note">1件クリアで今日の学習成立（ストリーク）。全部やると30問！</p>' +
       goalLineHTML() + '</section>' +
+      finalPanelHTML() +
       // ガチャの入口 (3.660, P1-4): 石が100個に届く前からガチャの存在が分かるように
       '<section class="panel gachaline"><p>💎石が100個たまったら、ガチャが引けるよ（いま' + save.wallet.stones + '個）</p>' +
       '<button class="bigbtn" data-goto="gacha">ガチャを引く</button></section>' +
@@ -2641,6 +2642,26 @@
       '<p>既定では載せません。「載せる」にした場合だけ、名前・モンスター数・級が送信されます。いつでも止められ、止めると一覧から消えます。名前が公開されるため、この設定はおうちの人だけが決めてください。</p>' +
       '<p>現在の設定：<b>' + (rankingOn ? '載せる' : '載せない（既定）') + '</b></p>' +
       '<p><button class="rankbtn" id="ranking-toggle">' + (rankingOn ? '載せないにする' : '載せるにする') + '</button></p></section>';
+    // 週次レポート送信先: 本人・両親の最大3件。アドレスは端末内だけに保存し、
+    // この画面 (計算ゲートの先) 以外では表示しない。送信の仕組みは準備中で、
+    // 登録しただけではまだメールは送られないことを明記する
+    var weeklyRec = (window.MojiStats && window.MojiStats.weeklyRecipients)
+      ? window.MojiStats.weeklyRecipients(storage) : { self: "", parent1: "", parent2: "" };
+    var weeklyRows = [["self", "本人"], ["parent1", "保護者1"], ["parent2", "保護者2"]].map(function (pair) {
+      var role = pair[0];
+      return '<p>' + pair[1] + ' <input type="email" id="weekly-' + role + '" autocomplete="email" ' +
+        'placeholder="メールアドレス" style="width:18em;max-width:90%" value="' + esc(weeklyRec[role] || "") + '"> ' +
+        '<button class="rankbtn" data-weekly-save="' + role + '">保存</button> ' +
+        (weeklyRec[role] ? '<button class="rankbtn" data-weekly-clear="' + role + '">削除</button>' : '') + '</p>';
+    }).join("");
+    var weeklyHTML = '<section class="panel"><h2>✉️ 週次レポートの送信先</h2>' +
+      '<p>1週間の学習のまとめ（学習回数・正解率・苦手な分野など）を、本人と保護者の方へメールでお送りする機能の送信先です。最大3件まで登録できます。</p>' +
+      '<p>アドレスはこの端末の中だけに保存され、セーブの引き継ぎコードには含まれません。子供向けの画面には表示されません。</p>' +
+      weeklyRows +
+      '<p class="note">メールの送信機能は現在準備中です。登録しただけでは、まだメールは送られません。送信が始まる際は、規約への同意と合わせて改めてご案内します。</p>' +
+      (weeklyRec.self || weeklyRec.parent1 || weeklyRec.parent2
+        ? '<p><button class="dangerbtn" id="weekly-clear-all">送信先をすべて削除する</button></p>' : '') +
+      '</section>';
     // クラウドバックアップ (なんかあったとき用): 基本ローカル、同意+PINで暗号化バックアップ
     var termsNow = (window.MojiStats && window.MojiStats.termsState) ? window.MojiStats.termsState(storage) : null;
     var cloudId = (typeof save.anonId === "string" && save.anonId) ? save.anonId : "";
@@ -2668,7 +2689,7 @@
       '<section class="panel"><h2>📊 学習サマリー（' + esc(Core.playerName(save)) + '）</h2>' +
       '<div>Lv.' + lv.level + '（経験値 ' + lv.xp + '）／ 図鑑 ' + sum.defeated + ' / ' + sum.total + ' 体（制覇 ' + sum.conquered + '）／ ' + save.streak.count + '日連続</div>' +
       '<h3>分野別の正解率</h3>' + accHTML + '</section>' +
-      examHTML + reportHTML + examDateHTML + offerHTML + profHTML + premHTML + transferHTML + cloudHTML + playlogHTML + rankingHTML + inviteHTML +
+      examHTML + reportHTML + examDateHTML + offerHTML + profHTML + premHTML + transferHTML + cloudHTML + playlogHTML + rankingHTML + weeklyHTML + inviteHTML +
       '<section class="panel"><h2>🖨 復習プリント</h2><p>最近まちがえた漢字・苦手な漢字を集めた、A4判の復習プリントを作れます。問題のページと答えのページに分かれて印刷されます。</p>' +
       (Core.weakKanjiForPrint(save, today, 10).length
         ? '<button class="rankbtn" data-printsheet="1">復習プリントを作る（苦手な漢字 ' + Core.weakKanjiForPrint(save, today, 10).length + '件）</button>'
@@ -2803,6 +2824,35 @@
         else if (window.MojiStats.withdrawRanking && save.anonId) {
           window.MojiStats.withdrawRanking(storage, save.anonId);
         }
+      }
+      viewParent();
+    });
+    // 週次レポート送信先 (保存・削除)。端末ローカルのみ、通信なし
+    ["self", "parent1", "parent2"].forEach(function (role) {
+      var saveBtn = document.querySelector && document.querySelector('[data-weekly-save="' + role + '"]');
+      if (saveBtn) saveBtn.addEventListener("click", function () {
+        var inp = document.getElementById("weekly-" + role);
+        var v = inp ? (inp.value || "").trim() : "";
+        if (!window.MojiStats || !window.MojiStats.setWeeklyRecipient) return;
+        var r = window.MojiStats.setWeeklyRecipient(storage, role, v);
+        if (!r.ok) { alert(r.error); return; }
+        alert(v ? "送信先を保存しました" : "送信先を削除しました");
+        viewParent();
+      });
+      var clearBtn = document.querySelector && document.querySelector('[data-weekly-clear="' + role + '"]');
+      if (clearBtn) clearBtn.addEventListener("click", function () {
+        if (!confirm("この送信先を削除しますか？")) return;
+        if (window.MojiStats && window.MojiStats.clearWeeklyRecipient) {
+          window.MojiStats.clearWeeklyRecipient(storage, role);
+        }
+        viewParent();
+      });
+    });
+    var wca = document.getElementById("weekly-clear-all");
+    if (wca) wca.addEventListener("click", function () {
+      if (!confirm("週次レポートの送信先をすべて削除しますか？")) return;
+      if (window.MojiStats && window.MojiStats.clearWeeklyRecipients) {
+        window.MojiStats.clearWeeklyRecipients(storage);
       }
       viewParent();
     });
@@ -3025,6 +3075,98 @@
       out = out.concat(picked);
     });
     return out;
+  }
+  /* ---------- 直前モード (本番前の重点周回 + 60分模試への導線) ----------
+     重点周回は通常クエストとして遊ぶので、回答はSRS・図鑑・報酬に通常どおり記録され、
+     間違えた漢字は翌日に再登場する。書き取りは「あとで書く」保留もそのまま使える
+     (隠し強敵・色違いは出さないので保留ボタンが必ず出る)。
+     60分通し模試は既存の模試 (data-examstart) と本番の練習 (data-serious) へつなぐ。
+     課金導線は入れない。六級・五級だけ (模試の配点設定がある級) に入口を出す */
+  function finalModeAvailable() {
+    return adminOn("finalMode") && (currentKankenGrade() === 6 || currentKankenGrade() === 5);
+  }
+  function finalDaysText(days) {
+    if (days === null) return "ほんばんの日は まだ決まってないよ";
+    if (days > 0) return "ほんばんまで あと <b>" + days + "</b> 日";
+    if (days === 0) return "ほんばんは 今日だよ！がんばろう！";
+    return "ほんばんは 終わったよ。おつかれさま！";
+  }
+  function finalPanelHTML() {
+    if (!finalModeAvailable()) return "";
+    var sum = Core.finalExamSummary(save, today);
+    var st = Core.finalModeState(save);
+    var html = '<section class="panel finalpanel"><h2>🔥 直前モード</h2>' +
+      '<p>' + finalDaysText(sum.daysLeft) + '（ほんばん ' + examMonthDay(save.examDate) + '）</p>' +
+      '<p class="note">書き取り・音訓・同音同訓を 多めに回す 重点クエストと、60分の通し模試だよ。</p>';
+    if (st.runs > 0) html += '<p>重点周回 <b>' + st.runs + '</b> 回（正解 ' + st.totalCorrect + ' / ' + st.totalQuestions + ' 問）</p>';
+    if (sum.latest) {
+      html += '<p>さいきんの模試：<b>' + sum.latest.total + ' / ' + sum.latest.maxScore + '点</b>（ごうかくの めやす ' +
+        sum.latest.passLine + '点' + (sum.latest.pass ? '・めやす以上！🎉' : 'まで あと ' + sum.latest.gap + '点') + '）</p>';
+    }
+    return html + '<button class="bigbtn" data-final="1">直前モードへ</button></section>';
+  }
+  function buildFinalQuest() {
+    return Core.selectFinalQuestions(save, questionsForGrade(), {
+      count: Core.FINAL_QUESTION_COUNT, today: today, rng: Math.random
+    });
+  }
+  function startFinalQuest() {
+    var qs = buildFinalQuest();
+    if (!qs.length) { alert("問題が足りないみたいです"); return; }
+    trackEvent("final_start", { grade: currentKankenGrade(), count: qs.length });
+    startQuest(qs, {
+      label: "🔥 直前モード 重点周回", field: "書き取り", final: true,
+      rates: { shiny: 0, secret: 0 } // 保留ボタンを常に出すため、隠し強敵・色違いは出さない
+    });
+  }
+  function viewFinalMode() {
+    if (!finalModeAvailable()) { viewHome(0); return; }
+    var sum = Core.finalExamSummary(save, today);
+    var st = Core.finalModeState(save);
+    var gname = currentKankenGrade() === 5 ? "五級" : "六級";
+    var deferredCount = (save.deferredWrites || []).length;
+    var fieldBars = "";
+    if (sum.latest) {
+      var flist = sum.latest.grade === 5 ? FIELDS5 : FIELDS6;
+      fieldBars = '<h3>さいきんの模試の 分野ごとの点数</h3>' + flist.map(function (f) {
+        var fd = sum.latest.fields[f];
+        if (!fd) return "";
+        var pct = fd.max ? Math.round(fd.score / fd.max * 100) : 0;
+        return '<div class="examfrow"><span class="examfname">' + esc(f) + '</span>' +
+          '<span class="exambar"><span style="width:' + pct + '%"></span></span>' +
+          '<span class="examfscore">' + fd.score + ' / ' + fd.max + '点（○ ' + fd.correct + ' / ' + fd.total + '問）</span></div>';
+      }).join("") +
+        (sum.latest.weakest ? '<p>苦手かも：<b>' + esc(sum.latest.weakest) + '</b>分野 ― 重点周回で 練習しよう。</p>' : "");
+    }
+    var examChk = Core.canStartExam(save, adminSettings);
+    var examCurrent = Core.examState(save).current;
+    app.innerHTML = '<h1 class="ptitle">🔥 直前モード（' + gname + '）</h1>' +
+      '<section class="panel finalpanel">' +
+      '<p class="countdown">' + finalDaysText(sum.daysLeft) + '（ほんばん ' + examMonthDay(save.examDate) + '）</p>' +
+      '<h2>① 重点周回（' + Core.FINAL_QUESTION_COUNT + '問）</h2>' +
+      '<p>本番は 手で書く漢字が 点数の 半分くらい。だから <b>書き取り・音訓・同音同訓</b> を 多めに出すよ。</p>' +
+      '<p class="note">まちがえた漢字は、あした また出てくるよ（くり返しが 力になる）。紙がないときは「あとで書く」で 保留できるよ' +
+      (deferredCount ? '（いま保留 ' + deferredCount + ' 件。ふくしゅう画面で 書けるよ）' : '') + '。</p>' +
+      (st.runs > 0 ? '<p>これまで <b>' + st.runs + '</b> 回（正解 ' + st.totalCorrect + ' / ' + st.totalQuestions + ' 問）</p>' : '') +
+      '<button class="bigbtn" data-final-start="1">重点周回を はじめる</button>' +
+      '</section>' +
+      '<section class="panel exampanel"><h2>② 60分 通し模試</h2>' +
+      '<p>本番みたいに 60分で とくテストだよ。' + sum.maxScore + '点満点で、ごうかくの めやすは <b>' + sum.passLine + '点</b>（70%くらい）。</p>' +
+      (sum.latest
+        ? '<p>さいきんの模試：<b>' + sum.latest.total + ' / ' + sum.latest.maxScore + '点</b>（' + esc(sum.latest.date) + '）' +
+          (sum.latest.pass ? ' 🎉 めやすのライン以上！' : ' めやすまで あと <b>' + sum.latest.gap + '</b> 点') + '</p>' + fieldBars
+        : '<p class="note">まだ模試の記録がないよ。まず1回、通しで受けてみよう。</p>') +
+      (examCurrent
+        ? '<button class="bigbtn" data-examresume="1">模試の つづきをする</button> '
+        : (examChk.allowed
+          ? '<button class="bigbtn" data-examstart="1">60分模試を はじめる</button> '
+          : '<p class="note">模試の無料分は おわりだよ。本番の練習からも 通し模試が受けられるよ。</p>')) +
+      '<button class="rankbtn" data-serious="1">本番の練習（お試し・ガチ）へ</button>' +
+      '<p class="note">※ 点数は めやすだよ。本番は紙に手書きするテストだから、画面の模試より 少し厳しくなるよ。</p>' +
+      '</section>' +
+      '<button class="rankbtn" data-goback="1">ホームへ もどる</button>' +
+      footerHTML() + nav("home");
+    bindNav();
   }
   function examPanelHTML() {
     if (!adminOn("exam")) return ""; // 管理者設定でOFFなら入口自体を出さない
@@ -4119,6 +4261,7 @@
       endless: opts.endless || null,
       hardcore: opts.hardcore || null,
       rush: opts.rush || null, // 下の級ラッシュ (3.610)
+      final: !!opts.final, // 直前モード重点周回 (記録は通常クエストと同じSRS。回数だけ finalMode に残す)
       boss: opts.boss || null, // 章ボス戦 (3.590): { field, kanji }
       shiny: isShiny,
       secret: isSecret,
@@ -4388,6 +4531,16 @@
       Core.giveTicket(save); // 章クリアでお休み券
     }
     if (s.todayIdx != null && save.today.list[s.todayIdx]) save.today.list[s.todayIdx].done = true;
+    // 直前モード重点周回: 回数と累計だけ記録する (学習データは applyQuestResult で記録済み)
+    var finalLine = "";
+    if (s.final && s.answers.length > 0) {
+      var fst = Core.recordFinalRun(save, today, s.answers);
+      var fOk = s.answers.filter(function (a) { return a.result === "○"; }).length;
+      var fDays = Core.finalDaysLeft(save, today);
+      finalLine = '<p class="challenge-result clear">🔥 直前モード重点周回 ' + fst.runs + '回目： ' + fOk + ' / ' + s.answers.length + ' 問 正解！' +
+        (fDays !== null && fDays > 0 ? ' ほんばんまで あと ' + fDays + ' 日。まちがえた漢字は あした また出るよ。' : '') + '</p>';
+      trackEvent("final_finish", { grade: currentKankenGrade(), correct: fOk, total: s.answers.length, runs: fst.runs });
+    }
     // デイリー全枠クリアボーナス (3.650): 1日1回だけ +20石。石の獲得ペースを
     // 「毎日遊ぶ子が1〜2日に1回ガチャ」に合わせるための底上げ (実測は test_gear650)
     var dailyLine = "";
@@ -4505,7 +4658,7 @@
       shiny_encounter: s.shiny ? 1 : 0, shiny_recorded: shinyNewly.length ? 1 : 0
     });
     if (s.answers.length > 0) recordPlayLog(
-      s.rush ? "rush" : s.endless ? "endless" : s.hardcore ? "hardcore" : s.boss ? "boss" : "quest",
+      s.rush ? "rush" : s.final ? "final" : s.endless ? "endless" : s.hardcore ? "hardcore" : s.boss ? "boss" : "quest",
       currentKankenGrade(), okCount, s.answers.length, null);
     maybeSubmitRanking();
     if (levelAfter > levelBefore) trackEvent("level_up", { level: levelAfter });
@@ -4551,6 +4704,7 @@
     app.innerHTML = '<h1 class="ptitle">結果</h1><section class="panel result">' +
       '<p class="bigscore">' + okCount + ' / ' + s.answers.length + ' 問 正解！</p>' +
       challengeLine +
+      finalLine +
       bossLine +
       rushLine +
       dailyLine +
@@ -4717,6 +4871,10 @@
     }
     var revBtn = closest("[data-review]");
     if (revBtn) { startQuest(buildReviewQuest(), { label: "ふくしゅうクエスト", field: "読み" }); return; }
+    var finalBtn = closest("[data-final]");
+    if (finalBtn) { viewFinalMode(); return; }
+    var finalStartBtn = closest("[data-final-start]");
+    if (finalStartBtn) { startFinalQuest(); return; }
     var gotoBtn = closest("[data-goto]");
     if (gotoBtn) {
       var gv = gotoBtn.getAttribute("data-goto");

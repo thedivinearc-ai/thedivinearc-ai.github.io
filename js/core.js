@@ -9,7 +9,7 @@
      第3位は 0 に戻す (3.511 → 3.520)／メジャーアップ = 整数部を +1 し小数部は 000 (3.520 → 4.000)。
      フッター表示はこの値を出し、SWキャッシュ名は "mojinokuni-v" + この文字列と一致させること
      (sw.js はこの定数を参照できないため、test_version.js が両者の一致を検証する) */
-  var APP_VERSION = "3.701";
+  var APP_VERSION = "3.710";
   var QUESTIONS_PER_QUEST = 10;
   var LOGIN_STONES = 10;
   var TICKET_MAX = 3;
@@ -206,7 +206,8 @@
       rushClears: {}, // 下の級ラッシュの級バンド制覇記録 (学年 -> 日付。3.611)。旧セーブは loadSave が補完
       rushBest: 0, // 下の級ラッシュ連続モードの自己ベスト (最大連続正解。3.611)。旧セーブは loadSave が補完
       introSeen: false, // はじめの一歩 (3.660): 初回案内を一度でも見たか。旧セーブは normalizeProfile が補完
-      deferredWrites: [] // 書き取り保留 (外出先で紙が無いとき用): [{qid,question,answer,reading,kanjis,date}]。×記録にはしない。旧セーブは normalizeProfile が補完
+      deferredWrites: [], // 書き取り保留 (外出先で紙が無いとき用): [{qid,question,answer,reading,kanjis,date}]。×記録にはしない。旧セーブは normalizeProfile が補完
+      finalMode: { runs: 0, lastDate: null, totalQuestions: 0, totalCorrect: 0 } // 直前モード重点周回の記録 (回数/最終日/累計問題数・正解数)。学習データ本体は通常クエストと同じSRSに記録し、ここは回数の記録だけ。旧セーブは normalizeProfile が補完
     };
   }
   /* ---------- マルチプロフィール対応のセーブ読み書き ----------
@@ -224,7 +225,7 @@
     for (var k in d) { if (p[k] === undefined) p[k] = d[k]; }
     /* ネストした欠損への防御 (3.571 B-1): 主要なサブオブジェクトは中身も既定値で補完する。
        旧形式セーブや破損データで streak.studyDates 等が欠けても落ちないようにする */
-    ["player", "settings", "wallet", "streak", "equipment", "challenge", "choco", "exam", "serious", "support", "today", "questRotation"].forEach(function (k) {
+    ["player", "settings", "wallet", "streak", "equipment", "challenge", "choco", "exam", "serious", "support", "today", "questRotation", "finalMode"].forEach(function (k) {
       if (p[k] && typeof p[k] === "object" && d[k] && typeof d[k] === "object") {
         for (var k2 in d[k]) { if (p[k][k2] === undefined) p[k][k2] = d[k][k2]; }
       }
@@ -241,6 +242,12 @@
     }
     if (p.wallet && (!p.wallet.materials || typeof p.wallet.materials !== "object")) p.wallet.materials = {};
     if (!Array.isArray(p.deferredWrites)) p.deferredWrites = [];
+    if (p.finalMode) {
+      ["runs", "totalQuestions", "totalCorrect"].forEach(function (k) {
+        if (typeof p.finalMode[k] !== "number" || !(p.finalMode[k] >= 0)) p.finalMode[k] = 0;
+      });
+      if (p.finalMode.lastDate !== null && typeof p.finalMode.lastDate !== "string") p.finalMode.lastDate = null;
+    }
     if (p.serious && (!p.serious.tickets || typeof p.serious.tickets !== "object")) p.serious.tickets = d.serious.tickets;
     // today.grade は級セレクター追加前の旧セーブには無い。旧セーブは全て六級で遊ばれていたので 6 で補完する
     if (p.today && p.today.grade === undefined) p.today.grade = 6;
@@ -1059,7 +1066,8 @@
     { id: "rush", label: "下の級ラッシュ", note: "下の級の、まだ出会っていない漢字だけを速いテンポで出すモード (3.610)。飛び級で始めた子が下の級の図鑑を埋めるため。入口表示" },
     { id: "affiliate", label: "アフィリエイト表示 (今後の機能)", note: "おうちの人モード内の教材案内。第2波で実装" },
     { id: "raid", label: "大討伐レイド (今後の機能)", note: "家族みんなで挑むイベント。第2波で実装" },
-    { id: "simpleMode", label: "シンプルモード (全級プレハブ)", note: "未実装の級を装飾なしのクイズだけで先行させる練習モード。学習データ (SRS・図鑑・報酬) には干渉しない。3.640で正式公開 (既定ON)" }
+    { id: "simpleMode", label: "シンプルモード (全級プレハブ)", note: "未実装の級を装飾なしのクイズだけで先行させる練習モード。学習データ (SRS・図鑑・報酬) には干渉しない。3.640で正式公開 (既定ON)" },
+    { id: "finalMode", label: "直前モード", note: "本番前の重点周回 (書き取り・音訓/熟語・同音同訓) と60分模試への導線。六級・五級のホーム入口表示" }
   ];
   function defaultAdminSettings() {
     var features = {};
@@ -1550,6 +1558,153 @@
     return record;
   }
   function abandonSerious(save) { seriousState(save).current = null; }
+
+  /* ================= 直前モード (本番前の重点周回) =================
+     本番 (六級想定 2027-02-14) に向けて、手書き漢字が配点の約半分を占める
+     (DR要点: 書き取り最大・手書き系で約54%) ことに合わせ、重点分野を厚く回す。
+     アプリの分野名では「音訓・熟語の構成」は「熟語」分野に寄せてあるので、
+     重点分野は 書き取り / 熟語 (音訓) / 同音・同訓 の3分野。
+     重点周回は通常クエストとして遊ぶため、回答は通常どおり SRS・図鑑・報酬に
+     記録され、間違えた漢字は due が翌日になって再登場する (SRSの既存仕様)。
+     書き取りの「あとで書く」保留中 (deferredWrites) の問題は出題から外し、
+     ふくしゅう画面の保留リスト側で書く導線と矛盾させない。
+     60分通し模試は既存の模試 (exam) / 本番の練習 (serious) をそのまま使う。
+     課金導線は持たない (無料開放中)。 */
+  var FINAL_QUESTION_COUNT = 20;
+  var FINAL_PRIORITY_FIELDS = ["書き取り", "同音・同訓", "熟語"];
+  var FINAL_FIELD_WEIGHTS = { "書き取り": 0.4, "同音・同訓": 0.3, "熟語": 0.3 };
+  var FINAL_FIELD_LABELS = { "書き取り": "書き取り", "同音・同訓": "同音・同訓", "熟語": "音訓・熟語" };
+  function finalModeState(save) {
+    if (!save.finalMode || typeof save.finalMode !== "object") {
+      save.finalMode = { runs: 0, lastDate: null, totalQuestions: 0, totalCorrect: 0 };
+    }
+    var st = save.finalMode;
+    ["runs", "totalQuestions", "totalCorrect"].forEach(function (k) {
+      if (typeof st[k] !== "number" || !(st[k] >= 0)) st[k] = 0;
+    });
+    if (st.lastDate !== null && typeof st.lastDate !== "string") st.lastDate = null;
+    return st;
+  }
+  /* 試験日までの残り日数 (当日=0、過ぎたら負)。examDate 未設定は null */
+  function finalDaysLeft(save, today) {
+    if (!save || !save.examDate) return null;
+    return diffDays(today || todayStr(), save.examDate);
+  }
+  /* 重点周回での出題優先度。分野の重み + 対象漢字のSRS状態で決める。
+     期限が来ている・前回間違えた漢字を前に寄せ、制覇済みは後ろに下げる */
+  function finalQuestionScore(save, q, today) {
+    var score = FINAL_FIELD_WEIGHTS[q.field] ? FINAL_FIELD_WEIGHTS[q.field] * 100 : 0;
+    (q.targetKanji || []).forEach(function (k) {
+      var m = save.monsters[k];
+      if (!m || !m.seen) { score += 5; return; }
+      if (m.due && m.due <= today) score += 20;
+      if (m.lastResult === "×") score += 15;
+      else if (m.lastResult === "△") score += 8;
+      if (m.correct < 2) score += 5;
+      if (m.correct >= CONQUER_COUNT) score -= 10;
+    });
+    return score;
+  }
+  /* 重点周回1回分の問題を選ぶ。
+     - 分野配分は FINAL_FIELD_WEIGHTS (20問なら 書き取り8 / 同音・同訓6 / 熟語6)
+     - 各分野内は優先度順 (同点は rng でばらす)。同じ問題・同じ「先頭漢字×分野」は重ねない
+     - 保留中 (あとで書く) の問題は外す。分野プールが足りなければ重点分野の残り→他分野の順で補充
+     - 並びは分野を回しながら混ぜる (書き取りが固まらないように) */
+  function selectFinalQuestions(save, questions, opts) {
+    opts = opts || {};
+    var count = opts.count || FINAL_QUESTION_COUNT;
+    var today = opts.today || todayStr();
+    var rng = typeof opts.rng === "function" ? opts.rng : Math.random;
+    var deferred = {};
+    (save.deferredWrites || []).forEach(function (d) { deferred[d.qid] = true; });
+    var pool = (questions || []).filter(function (q) { return q && !deferred[q.id]; });
+    var scored = pool.map(function (q, i) {
+      return { q: q, s: finalQuestionScore(save, q, today), r: rng(), i: i };
+    }).sort(function (a, b) { return b.s - a.s || a.r - b.r || a.i - b.i; });
+    var usedIds = {}, usedKF = {}, pickedByField = {}, picked = [];
+    function take(q) {
+      if (!q || usedIds[q.id] || picked.length >= count) return false;
+      var kf = q.targetKanji && q.targetKanji.length ? q.targetKanji[0] + "|" + q.field : null;
+      if (kf && usedKF[kf]) return false;
+      usedIds[q.id] = true;
+      if (kf) usedKF[kf] = true;
+      (pickedByField[q.field] = pickedByField[q.field] || []).push(q);
+      picked.push(q);
+      return true;
+    }
+    // 分野配分 (端数は書き取りへ寄せる)
+    var quota = {}, allocated = 0;
+    FINAL_PRIORITY_FIELDS.forEach(function (f) {
+      quota[f] = Math.floor(count * FINAL_FIELD_WEIGHTS[f]);
+      allocated += quota[f];
+    });
+    quota["書き取り"] += count - allocated;
+    FINAL_PRIORITY_FIELDS.forEach(function (f) {
+      var n = 0;
+      scored.forEach(function (x) {
+        if (n < quota[f] && x.q.field === f && take(x.q)) n += 1;
+      });
+    });
+    // 補充: 重点分野の残り → 他分野 (どちらも優先度順)
+    if (picked.length < count) {
+      scored.forEach(function (x) {
+        if (FINAL_PRIORITY_FIELDS.indexOf(x.q.field) >= 0) take(x.q);
+      });
+    }
+    if (picked.length < count) scored.forEach(function (x) { take(x.q); });
+    // 分野を回しながら混ぜる
+    var order = FINAL_PRIORITY_FIELDS.concat(Object.keys(pickedByField).filter(function (f) {
+      return FINAL_PRIORITY_FIELDS.indexOf(f) < 0;
+    }));
+    var out = [], progressed = true;
+    while (out.length < picked.length && progressed) {
+      progressed = false;
+      order.forEach(function (f) {
+        var arr = pickedByField[f];
+        if (arr && arr.length) { out.push(arr.shift()); progressed = true; }
+      });
+    }
+    return out;
+  }
+  /* 重点周回の完了記録 (回数と累計だけ。学習データは applyQuestResult 側で記録済み) */
+  function recordFinalRun(save, date, answers) {
+    var st = finalModeState(save);
+    var list = answers || [];
+    if (!list.length) return st;
+    st.runs += 1;
+    st.lastDate = date;
+    st.totalQuestions += list.length;
+    st.totalCorrect += list.filter(function (a) { return a.result === "○"; }).length;
+    return st;
+  }
+  /* 直前モード画面の材料: 残り日数と、直近の模試 (こども模試/フル模試) の点数・分野別。
+     合格めやすは既存模試と同じ 140/200 (70%程度)。断定はしない表示用 */
+  function finalExamSummary(save, today) {
+    var passLine = Math.round(EXAM_MAX_SCORE * EXAM_PASS_RATE);
+    var cands = [];
+    examState(save).history.forEach(function (r) { cands.push({ source: "exam", rec: r }); });
+    seriousState(save).history.forEach(function (r) {
+      if (r.kind === "trial" || r.kind === "gachi") cands.push({ source: "serious", rec: r });
+    });
+    cands.sort(function (a, b) {
+      if (a.rec.date !== b.rec.date) return a.rec.date < b.rec.date ? -1 : 1;
+      return a.source === b.source ? 0 : a.source === "serious" ? 1 : -1;
+    });
+    var latest = cands.length ? cands[cands.length - 1] : null;
+    return {
+      daysLeft: finalDaysLeft(save, today),
+      examDate: save.examDate || null,
+      maxScore: EXAM_MAX_SCORE,
+      passLine: passLine,
+      latest: latest ? {
+        source: latest.source, date: latest.rec.date, grade: latest.rec.grade,
+        total: latest.rec.total, maxScore: latest.rec.maxScore || EXAM_MAX_SCORE,
+        passLine: latest.rec.passLine || passLine, pass: !!latest.rec.pass,
+        gap: Math.max(0, (latest.rec.passLine || passLine) - (latest.rec.total || 0)),
+        fields: latest.rec.fields || {}, weakest: latest.rec.weakest || null
+      } : null
+    };
+  }
   /* ================= 報告カード / 受検予定日 / 次級パス案内 (3.550) =================
      報告カードは「おうちの人にみせる」ための保護者向け表示。計算ゲートなしで開ける。
      材料は模試 (こどもモード) とシリアスモード両方の結果記録で、日付が一番新しいものを採る */
@@ -2348,6 +2503,11 @@
     seriousRemainingSec: seriousRemainingSec, seriousSectionProgress: seriousSectionProgress,
     seriousSectionCleared: seriousSectionCleared, finishSerious: finishSerious,
     abandonSerious: abandonSerious, latestSerious: latestSerious, seriousHistory: seriousHistory,
+    FINAL_QUESTION_COUNT: FINAL_QUESTION_COUNT, FINAL_PRIORITY_FIELDS: FINAL_PRIORITY_FIELDS,
+    FINAL_FIELD_WEIGHTS: FINAL_FIELD_WEIGHTS, FINAL_FIELD_LABELS: FINAL_FIELD_LABELS,
+    finalModeState: finalModeState, finalDaysLeft: finalDaysLeft,
+    finalQuestionScore: finalQuestionScore, selectFinalQuestions: selectFinalQuestions,
+    recordFinalRun: recordFinalRun, finalExamSummary: finalExamSummary,
     GRADE_NAMES: GRADE_NAMES, gradeName: gradeName, PASS_PRICE: PASS_PRICE, PASS_NEXT_DISCOUNT: PASS_NEXT_DISCOUNT,
     GRADE_REGISTRY: GRADE_REGISTRY, gradeRegistryEntry: gradeRegistryEntry,
     gradePoolEntries: gradePoolEntries, gradeSimpleAvailable: gradeSimpleAvailable,
