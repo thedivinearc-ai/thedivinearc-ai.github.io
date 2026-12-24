@@ -601,3 +601,28 @@ ruby rt { font-size: 0.55em; color: #666; }
 .ranktabs { display: flex; gap: 8px; }
 .ranktabs .rankbtn { flex: 1; }
 .ranktabs .rankbtn.on { font-weight: bold; outline: 2px solid currentColor; }
+
+/* ===== ダークモード (data-dark="1": ダーク固定、または自動+端末がダーク) =====
+   帯テーマの色相 (hero/accent) は保ち、背景・パネル・文字・線だけ暗色化する */
+html[data-dark="1"] {
+  --bg: #141a26; --ink: #e8edf6; --note: #a7b3c7;
+  --panel: #1f2736; --line: #35425a; --track: #2a3549;
+  --accent-soft: #24304a; --accent-dark: #9dbdea;
+}
+html[data-dark="1"] .sharebtn, html[data-dark="1"] .likebtn,
+html[data-dark="1"] .rankbtn, html[data-dark="1"] .dangerbtn, html[data-dark="1"] .backbtn,
+html[data-dark="1"] .tabbar, html[data-dark="1"] .moncard, html[data-dark="1"] .scorebtn,
+html[data-dark="1"] .bubble, html[data-dark="1"] .modalbox, html[data-dark="1"] .supcard {
+  background: var(--panel); color: var(--ink);
+}
+html[data-dark="1"] .likebtn.on { background: #3a2432; }
+html[data-dark="1"] .stamp.got, html[data-dark="1"] .chaptermsg,
+html[data-dark="1"] .choco-panel, html[data-dark="1"] .supcard.formed,
+html[data-dark="1"] .gacha-result, html[data-dark="1"] .levelup,
+html[data-dark="1"] .battle-result.win, html[data-dark="1"] .secret-card,
+html[data-dark="1"] .paper-panel { background: #2a2f3d; color: var(--ink); }
+html[data-dark="1"] .updateslist li { border-top-color: var(--line); }
+html[data-dark="1"] .sitefooter { color: var(--note); }
+html[data-dark="1"] input, html[data-dark="1"] select, html[data-dark="1"] textarea {
+  background: var(--panel); color: var(--ink); border-color: var(--line);
+}

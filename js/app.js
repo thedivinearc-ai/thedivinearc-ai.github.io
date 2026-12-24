@@ -89,6 +89,26 @@
       if (document.body && document.body.setAttribute) document.body.setAttribute("data-theme-band", band);
     } catch (e) { /* テーマ適用の失敗でゲームを止めない */ }
   }
+  /* ================= ダーク/ライト切り替え (自動/ライト/ダークの3状態) =================
+     端末ローカル保存のみ (セーブ本体に入れない)。自動は端末の prefers-color-scheme に従う。
+     実効がダークのとき html/body に data-dark="1" を付け、CSS変数で暗色化する */
+  var COLOR_MODE_KEY = "mojinokuni-colormode";
+  function colorMode() {
+    try { var v = storage.getItem(COLOR_MODE_KEY); return (v === "light" || v === "dark") ? v : "auto"; }
+    catch (e) { return "auto"; }
+  }
+  function colorModeDark(mode, prefersDark) { return mode === "dark" || (mode === "auto" && !!prefersDark); }
+  function applyColorMode() {
+    try {
+      var m = colorMode();
+      var pd = false;
+      try { pd = !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches); } catch (e) { pd = false; }
+      var dark = colorModeDark(m, pd);
+      var de = document.documentElement;
+      if (de && de.setAttribute) { de.setAttribute("data-color-mode", m); de.setAttribute("data-dark", dark ? "1" : "0"); }
+      if (document.body && document.body.setAttribute) { document.body.setAttribute("data-color-mode", m); document.body.setAttribute("data-dark", dark ? "1" : "0"); }
+    } catch (e) { /* 表示切替の失敗でゲームを止めない */ }
+  }
 
   /* ================= 効果音 (3.580) =================
      音源アセットは持たず、WebAudio の短いトーンで「正解・不正解・クリア」を鳴らす。
@@ -1567,7 +1587,8 @@
     // Since 表記は管理者設定ページへの隠し入口も兼ねる (5回タップで入室ゲートへ。通常はただの表記)
     // 商標・非公式の注記は全画面のフッターに常時表示する (親も読む前提の正確な文面)
     return '<footer class="sitefooter"><span data-since="1">Since 2026/12/02 ｜ Web公開日 2026/12/02 21:26 ｜ バージョン ' + Core.APP_VERSION + '</span>' +
-      '<p class="tmnote">「漢検」「漢字検定」は、公益財団法人 日本漢字能力検定協会の登録商標です。このアプリは同協会が開発・承認したものではありません（非公式の学習アプリです）。</p></footer>';
+      '<p class="tmnote">「漢検」「漢字検定」は、公益財団法人 日本漢字能力検定協会の登録商標です。このアプリは同協会が開発・承認したものではありません（非公式の学習アプリです）。</p>' +
+      '<p class="tmnote">© 2026 たーくす</p></footer>';
   }
 
   /* ================= 訪問者数・冒険者数カウンター (js/stats.js) =================
@@ -1735,7 +1756,7 @@
       '<button class="bigbtn" data-goto="gacha">ガチャを引く</button></section>' +
       '<section class="panel versionrow"><div>📱 アプリのバージョン <b>' + esc(Core.APP_VERSION) + '</b></div>' +
       '<button class="rankbtn" data-reload="1">🔄 最新版に更新（キャッシュを上書き）</button>' +
-      '<p class="note">画面が 古いままのときに 押してね。最新のアプリを 取り直して 開き直すよ。</p></section>' +
+      '<p class="note">画面が 古いままのときに 押してね。最新のアプリを 取り直して 開き直すよ。更新しても セーブ（進み具合）は 消えないよ。</p></section>' +
       '<section class="panel"><h2>🏆 ランキング</h2><p>図鑑に あつめた モンスターの 数で ならんでるよ。</p>' +
       '<button class="bigbtn" data-ranking="1">ランキングを 見る</button></section>' +
       '<section class="panel"><h2>❓ あそびかた</h2><p>モンスターの見た目の意味や、装備・石・なかまのことを まとめたよ。</p>' +
@@ -2395,11 +2416,18 @@
         var cur = (userSettings().themeBand || "auto") === pair[0];
         return '<button class="rankbtn" data-bandset="' + pair[0] + '">' + pair[1] + (cur ? " ✓" : "") + '</button> ';
       }).join("") + '</p></section>' +
+      '<section class="panel"><h2>画面の明るさ</h2>' +
+      '<p>自動は端末の設定に合わせます。この端末だけの設定です。</p><p>' +
+      [["auto", "自動"], ["light", "ライト"], ["dark", "ダーク"]].map(function (pair) {
+        var cur = colorMode() === pair[0];
+        return '<button class="rankbtn" data-colormode="' + pair[0] + '">' + pair[1] + (cur ? " ✓" : "") + '</button> ';
+      }).join("") + '</p></section>' +
       // データの初期化ボタンは日常の設定画面から外し、おうちの人モードの中に移した (3.660, P3-2)
-      '<section class="panel"><h2>データ</h2><p>セーブはこの端末の中だけに保存されます（アカウント不要・外部送信なし）。</p>' +
+      '<section class="panel"><h2>データ</h2><p>セーブはこの端末の中だけに保存されます（アカウント不要・外部送信なし）。アプリを更新してもセーブは消えません。</p>' +
       '<p class="note">データの初期化（このプレイヤーだけ／端末ぜんぶ）は、おうちの人モードの中にあります。</p></section>' +
       '<section class="panel note"><h2>このアプリについて</h2>' +
       '<p>「漢検」は公益財団法人 日本漢字能力検定協会の登録商標です。本アプリは非公式の学習用アプリで、協会とは関係ありません。問題文はすべてオリジナルです。</p>' +
+      '<p>© 2026 たーくす</p>' +
       '<p>図鑑データ：学年別漢字配当表（1〜6年・1,026字）をもとに作成。' + (unv > 0 ? '読み・部首のうち ' + unv + ' 件は未確認フラグ付きで収録しています（図鑑の詳細画面で表示）。' : '読み・部首は全件、辞書・配当表で確認済みです。') + '</p></section>' + nav("settings");
     document.getElementById("name-save").addEventListener("click", function () {
       var inp = document.getElementById("player-name-setting");
@@ -4974,6 +5002,8 @@
     if (updNoticeBtn) { updateNotice = null; viewHome(0); return; }
     var goalBtn = closest("[data-goal]");
     if (goalBtn) { save.settings.dailyGoal = +goalBtn.getAttribute("data-goal"); persist(); viewSettings(); return; }
+    var colorBtn = closest("[data-colormode]");
+    if (colorBtn) { try { storage.setItem(COLOR_MODE_KEY, colorBtn.getAttribute("data-colormode")); } catch (e) {} applyColorMode(); viewSettings(); return; }
     var bandBtn = closest("[data-bandset]");
     if (bandBtn) { save.settings.themeBand = bandBtn.getAttribute("data-bandset"); persist(); applyThemeBand(); viewSettings(); return; }
     var diffBtn = closest("[data-diff]");
@@ -5204,6 +5234,7 @@
   persist();
   ensureTodayQuests();
   checkUpdateNotice(); // 版数が変わっていたら、ホームで「新しくなったよ」を1回出す
+  applyColorMode(); // ダーク/ライト (自動/ライト/ダーク) を端末ローカル設定から適用する
   applyThemeBand(); // 選択級の帯のテーマで開始する (名前入力画面は級未選択だが、帯は保存済み級から導出され小学生帯=子猫が既定)
   var terms = (window.MojiStats && window.MojiStats.termsState) ? window.MojiStats.termsState(storage) : { agreed: false };
   if (!terms && !(save.player && save.player.nameSet)) viewTerms(loginGot); // 新規プレイヤーは規約同意 (おうちの人向け) から。既存プレイヤーは親モードで同意できる
