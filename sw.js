@@ -1,8 +1,8 @@
 /* もじのくに Service Worker: オフラインでも開けるようにする */
-const CACHE = "mojinokuni-v3.720";
+const CACHE = "mojinokuni-v3.730";
 const ASSETS = [
   "./", "./index.html", "./css/style.css", "./manifest.webmanifest", "./icon.svg",
-  "./js/kanji-data.js", "./js/questions.js", "./js/story.js", "./js/choco.js", "./js/updates.js", "./js/core.js", "./js/gacha.js", "./js/analytics.js", "./js/stats.js", "./js/app.js"
+  "./js/kanji-data.js", "./js/questions.js", "./js/story.js", "./js/choco.js", "./js/updates.js", "./js/core.js", "./js/share-import.js", "./js/gacha.js", "./js/analytics.js", "./js/stats.js", "./js/app.js"
 ];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
