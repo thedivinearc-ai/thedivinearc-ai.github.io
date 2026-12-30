@@ -626,3 +626,5 @@ html[data-dark="1"] .sitefooter { color: var(--note); }
 html[data-dark="1"] input, html[data-dark="1"] select, html[data-dark="1"] textarea {
   background: var(--panel); color: var(--ink); border-color: var(--line);
 }
+
+.townlink a.bigbtn { text-decoration: none; }

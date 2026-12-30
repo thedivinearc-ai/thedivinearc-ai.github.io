@@ -1751,6 +1751,7 @@
       '<p class="note">1件クリアで今日の学習成立（ストリーク）。全部やると30問！</p>' +
       goalLineHTML() + '</section>' +
       finalPanelHTML() +
+      townLinkPanelHTML() +
       // ガチャの入口 (3.660, P1-4): 石が100個に届く前からガチャの存在が分かるように
       '<section class="panel gachaline"><p>💎石が100個たまったら、ガチャが引けるよ（いま' + save.wallet.stones + '個）</p>' +
       '<button class="bigbtn" data-goto="gacha">ガチャを引く</button></section>' +
@@ -3132,6 +3133,22 @@
         sum.latest.passLine + '点' + (sum.latest.pass ? '・めやす以上！🎉' : 'まで あと ' + sum.latest.gap + '点') + '）</p>';
     }
     return html + '<button class="bigbtn" data-final="1">直前モードへ</button></section>';
+  }
+  /* ---------- 漢検タウン (まなびの星) へのリンクカード (3.740) ----------
+     入口・遊び側の漢検タウンと、詳細版のもじのくにを強固に結ぶ。
+     記録の共有は既存の #import= 取り込み (save.townImport) のまま。
+     セーブ形式は変えず、取り込み履歴があれば件数と日付だけ表示する */
+  function townLinkPanelHTML() {
+    var ti = (save.townImport && typeof save.townImport === "object") ? save.townImport : null;
+    var count = ti && Array.isArray(ti.events) ? ti.events.length : 0;
+    var html = '<section class="panel townlink"><h2>🏘 漢検タウン（まなびの星）</h2>' +
+      '<p>漢検タウンで あそんだら、タウンの「もじのくにへ 記録を 持っていく」ボタンで、記録を ここへ 持ってこられるよ。</p>' +
+      '<p class="note">ここ「もじのくに」は 詳細版だよ。模試や 復習で しっかり 力をつけよう！</p>';
+    if (ti && (count > 0 || ti.importedAt)) {
+      html += '<p>✅ タウンから 記録を 取り込んだよ（' + count + '件' +
+        (ti.importedAt ? '・' + esc(String(ti.importedAt).replace(/-/g, "/")) : "") + '）</p>';
+    }
+    return html + '<a class="bigbtn" href="https://manabi-town.pages.dev/kanken/">漢検タウン（まなびの星）へ</a></section>';
   }
   function buildFinalQuest() {
     return Core.selectFinalQuestions(save, questionsForGrade(), {
