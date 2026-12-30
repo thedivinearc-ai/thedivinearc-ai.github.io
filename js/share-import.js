@@ -90,9 +90,62 @@
     });
     return records;
   }
+  /* ---- アカウント (まなびの星で付けた名前+ID) 受け取り (3.750) ----
+     形式: #account=<base64url(JSON {v:1,name,id})>。フラグメントのみで渡し、
+     端末内キー mojinokuni-account-v1 にだけ保存する。外部送信はしない。
+     既存セーブ (mojinokuni-save-v1) には一切触らない (合流は親ゲート確認後)。 */
+  var ACCOUNT_KEY = "mojinokuni-account-v1";
+  var ACCOUNT_NAME_MAX = 24, ACCOUNT_ID_MAX = 64;
+  function cleanAccountText(s, max) {
+    if (typeof s !== "string") return null;
+    var t = s.replace(/[\u0000-\u001F\u007F]/g, "").trim();
+    if (!t || t.length > max) return null;
+    return t;
+  }
+  function validateAccount(a) {
+    if (!a || typeof a !== "object" || a.v !== 1) return null;
+    var name = cleanAccountText(a.name, ACCOUNT_NAME_MAX);
+    var id = cleanAccountText(a.id, ACCOUNT_ID_MAX);
+    if (!name || !id || /[\s<>"'&]/.test(id)) return null;
+    return { v: 1, name: name, id: id };
+  }
+  function encodeAccount(a) {
+    var v = validateAccount(a);
+    if (!v) throw new Error("アカウントの形式がちがいます");
+    return bytesToB64url(utf8Encode(JSON.stringify(v)));
+  }
+  function decodeAccount(str) {
+    try { return validateAccount(JSON.parse(utf8Decode(b64urlToBytes(String(str || ""))))); }
+    catch (e) { return null; }
+  }
+  /* フラグメント文字列から account / import を取り出す。
+     優先順位: account を先に確定し、import はその後に処理する (両方ある場合も両方処理)。
+     account が壊れていても import 自体は止めないが、アカウントは保存されずゲートのまま。 */
+  function parseFragment(hash) {
+    var h = String(hash || "");
+    var am = /(?:^#|&)account=([^&]+)/.exec(h);
+    var im = /(?:^#|&)import=([^&]+)/.exec(h);
+    var account = null;
+    if (am) { try { account = decodeAccount(decodeURIComponent(am[1])); } catch (e) { account = null; } }
+    return { hasAccount: !!am, account: account,
+             importEncoded: im ? decodeURIComponent(im[1]) : null };
+  }
+  function loadAccount(storage) {
+    try { return validateAccount(JSON.parse(storage.getItem(ACCOUNT_KEY) || "null")); }
+    catch (e) { return null; }
+  }
+  function storeAccount(storage, a) {
+    var v = validateAccount(a);
+    if (!v) return null;
+    try { storage.setItem(ACCOUNT_KEY, JSON.stringify(v)); } catch (e) { return null; }
+    return v;
+  }
   var api = { MAX_EVENTS: MAX_EVENTS, buildPayload: buildPayload, validatePayload: validatePayload,
     encodePayload: encodePayload, decodePayload: decodePayload, encodePlain: encodePlain,
-    mergeEvents: mergeEvents, summarize: summarize, cleanEvent: cleanEvent };
+    mergeEvents: mergeEvents, summarize: summarize, cleanEvent: cleanEvent,
+    ACCOUNT_KEY: ACCOUNT_KEY, validateAccount: validateAccount, encodeAccount: encodeAccount,
+    decodeAccount: decodeAccount, parseFragment: parseFragment,
+    loadAccount: loadAccount, storeAccount: storeAccount };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   global.KankenShare = api;
 })(typeof window !== "undefined" ? window : globalThis);
@@ -106,12 +159,18 @@
 (function () {
   "use strict";
   if (typeof window === "undefined" || typeof document === "undefined") return;
-  var m = /(?:^#|&)import=([^&]+)/.exec(window.location.hash || "");
-  if (!m) return;
-  var encoded = decodeURIComponent(m[1]);
+  var frag = window.KankenShare.parseFragment(window.location.hash || "");
   function clearHash() {
     try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch (e) {}
   }
+  /* アカウントを先に確定する (同期)。壊れた account では保存せずゲートのまま。
+     import がある場合はフラグメント消去を import 側に任せる (名前を履歴に残さない)。 */
+  if (frag.hasAccount) {
+    if (frag.account) window.KankenShare.storeAccount(window.localStorage, frag.account);
+    if (!frag.importEncoded) clearHash();
+  }
+  if (!frag.importEncoded) return;
+  var encoded = frag.importEncoded;
   window.KankenShare.decodePayload(encoded).then(function (payload) {
     var Core = window.MojiCore;
     if (!Core) { clearHash(); return; }

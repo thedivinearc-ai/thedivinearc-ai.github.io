@@ -5,6 +5,22 @@
   var Gacha = window.MojiGacha; // プロトタイプ3: ガチャ + サポート編成
   var storage = window.localStorage;
   var save = Core.loadSave(storage);
+  /* アカウントゲート (3.750): まなびの星で付けた名前+ID が無いと詳細版へ直接入れない。
+     受け取り・保存は share-import.js (#account= フラグメント→端末内キー) が担当し、
+     ここでは保存済みアカウントを読むだけ。既存セーブには触らない。 */
+  var ACCOUNT_KEY = "mojinokuni-account-v1";
+  function loadAccount() {
+    try {
+      if (window.KankenShare && window.KankenShare.loadAccount) return window.KankenShare.loadAccount(storage);
+      var a = JSON.parse(storage.getItem(ACCOUNT_KEY) || "null");
+      if (!a || a.v !== 1 || typeof a.name !== "string" || typeof a.id !== "string") return null;
+      var name = a.name.replace(/[\u0000-\u001F\u007F]/g, "").trim();
+      var id = a.id.replace(/[\u0000-\u001F\u007F]/g, "").trim();
+      if (!name || name.length > 24 || !id || id.length > 64 || /[\s<>"'&]/.test(id)) return null;
+      return { v: 1, name: name, id: id };
+    } catch (e) { return null; }
+  }
+  var account = loadAccount();
   var today = Core.todayStr();
   /* 管理者設定 (端末内・別キー保存)。既定値は「プレミアムゲートOFF・全機能表示」。
      プレミアムゲートの実体はこの設定で、Core.PREMIUM_ENFORCED は同期用の一括フラグ */
@@ -1436,6 +1452,25 @@
   /* 規約同意 (おうちの人向け)。初回だけ出す。同意すると遊んだ記録・
      ランキング・クラウドバックアップ (PIN設定時) が有効になる。
      同意しなくても端末内だけで遊べる (復旧はできない) */
+  /* アカウントゲート画面 (3.750)。名前+ID が無い間は通常画面へ入らせず、
+     まなびの星入口で名前を付けてから戻る動線にする。既存データは消さず・合流せず、
+     おうちの人モードで確認できる道を残す。 */
+  function viewAccountGate(loginGot) {
+    pendingLoginGot = loginGot || 0;
+    var existing = (save.player && save.player.nameSet)
+      ? '<p class="note">この端末には、まえの ぼうけんしゃ「' + esc(Core.playerName(save)) + '」の 記録が あるよ。記録は 消えないよ。おうちの人が 確かめてから つなげるね。</p>'
+      : "";
+    app.innerHTML = '<header class="hero" data-band="' + currentBand() + '"><h1>もじのくに</h1>' +
+      '<p class="subtitle">漢検アプリ（詳細版）</p></header>' +
+      '<section class="panel accountgate"><h2>🌟 まず まなびの星で なまえを つけよう</h2>' +
+      '<p>ここ「もじのくに」は、模試や 復習を しっかりやる 詳細版だよ。</p>' +
+      '<p>あそぶ前に、まなびの星で なまえを つけてね。なまえを つけたら、ここへ もどってこられるよ。</p>' +
+      existing +
+      '<a class="bigbtn" href="https://manabi-town.pages.dev/?from=mojinokuni">まなびの星へ行って名前をつける</a>' +
+      '<p class="note">なまえは 本名じゃなくて 大丈夫だよ。</p></section>' +
+      '<section class="panel parentlink"><button class="rankbtn" data-parentgate="1">🏠 おうちの人へ（まえの記録の確認・セーブの引き継ぎ）</button></section>' +
+      footerHTML();
+  }
   function viewTerms(loginGot) {
     app.innerHTML = '<h1 class="ptitle">🏠 おうちの人へ</h1>' +
       '<section class="panel"><h2>利用規約・プライバシーについて</h2>' +
@@ -1715,6 +1750,7 @@
   }
 
   function viewHome(loginGot) {
+    if (!account) { viewAccountGate(loginGot); return; } // 名前+IDが無い間は詳細版へ直接入れない (3.750)
     lastMainView = "home";
     var sum = Core.zukanSummary(save)(entriesForGrade());
     var lv = Core.levelInfo(save);
@@ -3142,6 +3178,7 @@
     var ti = (save.townImport && typeof save.townImport === "object") ? save.townImport : null;
     var count = ti && Array.isArray(ti.events) ? ti.events.length : 0;
     var html = '<section class="panel townlink"><h2>🏘 漢検タウン（まなびの星）</h2>' +
+      (account ? '<p>🌟 まなびの星の なまえ：<b>' + esc(account.name) + '</b> さん</p>' : "") +
       '<p>漢検タウンで あそんだら、タウンの「もじのくにへ 記録を 持っていく」ボタンで、記録を ここへ 持ってこられるよ。</p>' +
       '<p class="note">ここ「もじのくに」は 詳細版だよ。模試や 復習で しっかり 力をつけよう！</p>';
     if (ti && (count > 0 || ti.importedAt)) {
@@ -5254,7 +5291,8 @@
   applyColorMode(); // ダーク/ライト (自動/ライト/ダーク) を端末ローカル設定から適用する
   applyThemeBand(); // 選択級の帯のテーマで開始する (名前入力画面は級未選択だが、帯は保存済み級から導出され小学生帯=子猫が既定)
   var terms = (window.MojiStats && window.MojiStats.termsState) ? window.MojiStats.termsState(storage) : { agreed: false };
-  if (!terms && !(save.player && save.player.nameSet)) viewTerms(loginGot); // 新規プレイヤーは規約同意 (おうちの人向け) から。既存プレイヤーは親モードで同意できる
+  if (!account) viewAccountGate(loginGot); // まずまなびの星で名前を付ける動線 (3.750)
+  else if (!terms && !(save.player && save.player.nameSet)) viewTerms(loginGot); // 新規プレイヤーは規約同意 (おうちの人向け) から。既存プレイヤーは親モードで同意できる
   else if (save.player && save.player.nameSet) viewHome(loginGot);
   else viewName(loginGot); // 初回は名前入力から
   // 管理者設定ページへの隠し入口 (URLパラメータ ?admin=1)。通常の画面からは見えない
